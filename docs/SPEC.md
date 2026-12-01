@@ -1,0 +1,40 @@
+# SPEC.md — SRM Credit Engine
+
+## 1. Premissas Adotadas para Ambiguidades
+
+1. **Unidade do prazo e regime de capitalização:**
+   - O prazo da operação (`termMonths`) é expresso em **meses inteiros** (`integer >= 1`), com juros compostos mensais pela fórmula:
+     `Valor Presente = Valor de Face / (1 + Taxa Base + Spread) ^ Prazo`
+   - Caso a entrada informe data de vencimento no frontend/API, o sistema converte ou exige a quantidade de meses inteiros da operação conforme regra da mesa (para o MVP, o contrato da API recebe explicitamente `termMonths`, garantindo determinismo).
+2. **Origem e valor da Taxa Base:**
+   - A Taxa Base mensal (`baseRate`) é configurável por parâmetro da aplicação (`1,00% a.m.` = `0.01` por padrão, alinhado aos golden cases), representando o custo de oportunidade do fundo (proxy CDI/benchmark interno da mesa).
+3. **Política de arredondamento e precisão numérica:**
+   - **Aplicação (Java 21):** `BigDecimal` em toda a cadeia financeira e de taxas (`MathContext.DECIMAL128` nas divisões e potenciações intermediárias). Uso de `float`/`double` é proibido.
+   - **Banco de dados (PostgreSQL):** `NUMERIC(19, 6)` para taxas (`base_rate`, `spread_rate`, `fx_rate`) e `NUMERIC(19, 2)` para valores monetários (`face_value`, `present_value_brl`, `discount_amount_brl`, `settled_amount`).
+   - **Momento do arredondamento:** Nenhuma etapa intermediária da exponenciação ou divisão é arredondada para 2 casas. O arredondamento ocorre **apenas no resultado final** usando `RoundingMode.HALF_EVEN` (Banker's Rounding), escala `2`.
+   - **Cross-currency (BRL → USD):** Primeiro calcula-se e arredonda-se o Valor Presente em BRL para 2 casas (`HALF_EVEN`), e em seguida divide-se esse valor já arredondado pela taxa de câmbio (`BRL/USD`), aplicando `HALF_EVEN` (escala `2`) no valor final em USD (conforme golden case C3).
+4. **Taxa de câmbio vigente na liquidação:**
+   - Utiliza-se a **taxa de câmbio ativa mais recente** (`effective_at <= now()`) armazenada no `Currency Engine` no momento exato em que a transação de liquidação é iniciada.
+   - A taxa utilizada (`fx_rate_used`) e seu identificador/timestamp de vigência são gravados no registro imutável da liquidação para auditoria completa.
+5. **Escopo de liquidação e semântica de Idempotência:**
+   - Cada recebível é liquidado **integralmente** uma única vez (`PENDING` → `SETTLED`). Liquidações parciais estão fora do escopo do MVP.
+   - O endpoint `POST /api/v1/settlements` exige o header `Idempotency-Key` (UUID/string única por intenção de operação).
+   - **Mesma `Idempotency-Key` + mesmo payload (hash SHA-256):** retorna a resposta original (`200 OK`) sem reprocessar nem duplicar registro.
+   - **Mesma `Idempotency-Key` + payload divergente:** rejeita com `409 Conflict`.
+   - **Recebível já `SETTLED` com nova `Idempotency-Key`:** rejeita com `409 Conflict` (protegido por `status` + `@Version` / Optimistic Locking).
+
+## 2. Perguntas ao Negócio (Cenário Real)
+
+1. Quando um título vence em dia não útil ou possui prazo quebrado (ex.: 45 dias), a mesa utiliza convenção `DU/252` (dias úteis) ou `DC/30` (dias corridos pro-rata)?
+2. A taxa de câmbio na liquidação cross-currency deve ser travada no momento da cotação/aprovação da mesa (quote lock com TTL de X segundos) ou capturada no instante da efetivação?
+3. Há incidência de IOF, taxa de estruturação ou tarifa fixa por borderô/lote além do deságio percentual?
+4. Um cedente pode ter limite de crédito/concentração no FIDC que bloqueie a liquidação caso o valor exceda o teto do regulamento?
+5. Em caso de falha na integração com o provedor externo de câmbio, a mesa prefere fallback para a última cotação válida dentro de uma janela de tolerância (ex.: 15 min) ou bloqueio imediato da liquidação?
+
+## 3. Critérios de Aceite
+
+- **Corretude matemática:** 100% dos Golden Cases (C1, C2 e C3) reproduzidos ao centavo em testes automatizados.
+- **Integridade e Concorrência:** Nenhuma liquidação duplicada sob requisições repetidas (`Idempotency-Key`) ou concorrentes simultâneas sobre o mesmo recebível (`Optimistic Locking`).
+- **Imutabilidade:** Nenhum endpoint de `PUT`, `PATCH` ou `DELETE` existe para `settlements`; registros de liquidação são append-only.
+- **Usabilidade:** Operador consegue simular em tempo real (< 300ms percebidos), liquidar um recebível e filtrar o extrato por período, cedente e moeda sem erro silencioso.
+- **Segurança e Validação:** Entradas inválidas (valores `<= 0`, prazo `<= 0`, moeda não suportada, header `Idempotency-Key` ausente) retornam `400 Bad Request` padronizado (RFC 7807 Problem Details).
