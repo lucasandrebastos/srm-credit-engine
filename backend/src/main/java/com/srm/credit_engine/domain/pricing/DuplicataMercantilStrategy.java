@@ -1,9 +1,14 @@
+
 package com.srm.credit_engine.domain.pricing;
+
+import java.math.BigDecimal;
+
+import org.springframework.stereotype.Component;
 
 @Component
 public class DuplicataMercantilStrategy extends CompoundDiscountPricingStrategy {
 
-    private static final BigDecimal SPREAD = new BigDecimal("0.015"); // 1,5% a.m.
+    private static final BigDecimal SPREAD = new BigDecimal("0.015");
 
     @Override
     public ReceivableType supportedType() {
@@ -14,3 +19,4 @@ public class DuplicataMercantilStrategy extends CompoundDiscountPricingStrategy 
     public BigDecimal spreadRate() {
         return SPREAD;
     }
+}

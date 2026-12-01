@@ -37,4 +37,4 @@ public abstract class CompoundDiscountPricingStrategy implements PricingStrategy
         }
     }
 }
-}
+
