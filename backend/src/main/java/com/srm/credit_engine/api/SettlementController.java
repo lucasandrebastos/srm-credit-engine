@@ -4,6 +4,8 @@ import com.srm.credit_engine.application.SettleReceivableUseCase;
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementOutcome;
 import com.srm.credit_engine.application.SettlementQueryService;
+import com.srm.credit_engine.application.SettlementQueryService.StatementPage;
+import com.srm.credit_engine.application.SettlementQueryService.StatementQuery;
 import com.srm.credit_engine.application.SettlementResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -14,6 +16,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import java.net.URI;
+import java.time.LocalDate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -65,6 +69,24 @@ public class SettlementController {
                 .buildAndExpand(settlement.settlementId())
                 .toUri();
         return ResponseEntity.created(location).body(settlement);
+    }
+
+    @GetMapping
+    @Operation(summary = "Extrato de liquidações",
+            description = "Filtros opcionais e combináveis. from/to são datas (inclusivas) no fuso"
+                    + " America/Sao_Paulo; assignor busca parte do nome sem diferenciar maiúsculas."
+                    + " Ordenado da liquidação mais recente para a mais antiga.")
+    @ApiResponse(responseCode = "200", description = "Página do extrato")
+    @ApiResponse(responseCode = "400", description = "Filtro ou paginação inválidos")
+    public StatementPage statement(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) String assignor,
+            @Parameter(description = "BRL ou USD") @RequestParam(required = false) String currency,
+            @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "1 a " + SettlementQueryService.MAX_PAGE_SIZE)
+            @RequestParam(defaultValue = "20") int size) {
+        return queryService.statement(new StatementQuery(from, to, assignor, currency, page, size));
     }
 
     @GetMapping("/{id}")

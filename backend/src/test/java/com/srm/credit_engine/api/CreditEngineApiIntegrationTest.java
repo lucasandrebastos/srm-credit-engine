@@ -207,6 +207,43 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:not-found"));
     }
 
+    // ---------- extrato ----------
+
+    @Test
+    void statementReturnsFilteredPageWithMoneyAsString() throws Exception {
+        String receivable = registerReceivable("100000.00", DUE_IN_3_MONTHS)
+                .andReturn().getResponse().getContentAsString();
+        String assignor = JsonPath.read(receivable, "$.assignorName");
+        settle(UUID.randomUUID().toString(), idFrom(receivable, "$.id"), "BRL")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/v1/settlements")
+                        .param("assignor", assignor)
+                        .param("currency", "BRL")
+                        .param("from", "2026-12-07")
+                        .param("to", "2026-12-07"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.content[0].assignorName").value(assignor))
+                .andExpect(jsonPath("$.content[0].settledAmount").value("92859.94"))
+                .andExpect(jsonPath("$.content[0].settledAt").value("2026-12-07T16:00:00Z"));
+    }
+
+    @Test
+    void statementRejectsInvalidFiltersAs400() throws Exception {
+        mvc.perform(get("/api/v1/settlements").param("from", "2026-12-08").param("to", "2026-12-01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("urn:srm:problem:invalid-request"));
+        mvc.perform(get("/api/v1/settlements").param("size", "500"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/settlements").param("from", "07/12/2026"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
     // ---------- OpenAPI ----------
 
     @Test
