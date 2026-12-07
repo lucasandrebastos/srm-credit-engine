@@ -20,7 +20,7 @@ public class PricingEngine {
     private final Map<ReceivableType, PricingStrategy> strategies;
 
     public PricingEngine(
-            @Value("${credit-engine.pricing.base-rate:0.01}") BigDecimal defaultBaseRate,
+            @Value("${app.pricing.default-base-rate}") BigDecimal defaultBaseRate,
             List<PricingStrategy> strategyList) {
         if (defaultBaseRate == null || defaultBaseRate.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("defaultBaseRate must be zero or greater");

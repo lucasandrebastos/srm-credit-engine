@@ -17,6 +17,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -35,25 +36,31 @@ public class SettleReceivableUseCase {
     private final IdempotencyKeyJpaRepository idempotencyKeyRepository;
     private final PricingEngine pricingEngine;
     private final FxRateProvider fxRateProvider;
+    private final Clock clock;
 
     public SettleReceivableUseCase(
             ReceivableJpaRepository receivableRepository,
             SettlementJpaRepository settlementRepository,
             IdempotencyKeyJpaRepository idempotencyKeyRepository,
             PricingEngine pricingEngine,
-            FxRateProvider fxRateProvider) {
+            FxRateProvider fxRateProvider,
+            Clock clock) {
         this.receivableRepository = Objects.requireNonNull(receivableRepository);
         this.settlementRepository = Objects.requireNonNull(settlementRepository);
         this.idempotencyKeyRepository = Objects.requireNonNull(idempotencyKeyRepository);
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
         this.fxRateProvider = Objects.requireNonNull(fxRateProvider);
+        this.clock = Objects.requireNonNull(clock);
     }
 
+    /**
+     * O instante da liquidação não faz parte do comando: ele é definido pelo relógio do servidor
+     * (SPEC item 4), pois determina a taxa de câmbio vigente e não pode ser escolhido pelo cliente.
+     */
     public record SettleCommand(
             String idempotencyKey,
             Long receivableId,
-            String paymentCurrency,
-            Instant settledAt) {
+            String paymentCurrency) {
     }
 
     public record SettlementResult(
@@ -81,8 +88,8 @@ public class SettleReceivableUseCase {
         }
 
         String paymentCurrency = normalizeCurrency(command.paymentCurrency());
-        Instant effectiveSettledAt = command.settledAt() != null ? command.settledAt() : Instant.now();
-        String requestHash = computeHash(receivableId, paymentCurrency, effectiveSettledAt);
+        // O hash cobre apenas o que o cliente envia; assim um retry com a mesma chave é reconhecido.
+        String requestHash = computeHash(receivableId, paymentCurrency);
 
         Optional<IdempotencyKeyJpaEntity> existingKey = idempotencyKeyRepository.findById(idempotencyKey);
         if (existingKey.isPresent()) {
@@ -103,6 +110,8 @@ public class SettleReceivableUseCase {
         if (receivable.getStatus() == ReceivableStatus.SETTLED) {
             throw new IllegalStateException("Receivable already settled: " + receivableId);
         }
+
+        Instant effectiveSettledAt = Instant.now(clock);
 
         CurrencyCode targetCurrency = CurrencyCode.valueOf(paymentCurrency);
         // C3: a taxa gravada é quantos BRL valem 1 USD. USD = valor presente em BRL já arredondado / essa taxa.
@@ -175,8 +184,8 @@ public class SettleReceivableUseCase {
         return normalized;
     }
 
-    private String computeHash(Long receivableId, String paymentCurrency, Instant settledAt) {
-        String payload = receivableId + "|" + paymentCurrency + "|" + settledAt.toString();
+    private String computeHash(Long receivableId, String paymentCurrency) {
+        String payload = receivableId + "|" + paymentCurrency;
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(payload.getBytes(StandardCharsets.UTF_8));
