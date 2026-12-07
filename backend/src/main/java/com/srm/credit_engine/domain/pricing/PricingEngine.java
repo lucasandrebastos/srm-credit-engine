@@ -28,7 +28,12 @@ public class PricingEngine {
         this.defaultBaseRate = defaultBaseRate;
         this.strategies = new EnumMap<>(ReceivableType.class);
         for (PricingStrategy strategy : strategyList) {
-            this.strategies.put(strategy.supportedType(), strategy);
+            PricingStrategy previous = this.strategies.putIfAbsent(strategy.supportedType(), strategy);
+            if (previous != null) {
+                // Falha na inicialização: duas regras para o mesmo tipo tornariam o preço ambíguo.
+                throw new IllegalStateException(
+                        "Duplicate pricing strategy for " + strategy.supportedType());
+            }
         }
     }
 
@@ -43,32 +48,19 @@ public class PricingEngine {
         Objects.requireNonNull(type, "type is required");
         Objects.requireNonNull(settlementCurrency, "settlementCurrency is required");
 
-        if (faceValueBrl == null || faceValueBrl.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("faceValueBrl must be greater than zero");
-        }
-        if (termMonths < 1) {
-            throw new IllegalArgumentException("termMonths must be at least 1");
-        }
-
-        BigDecimal effectiveBaseRate = baseRate != null ? baseRate : defaultBaseRate;
-        if (effectiveBaseRate.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("baseRate must be zero or greater");
-        }
-
         PricingStrategy strategy = strategies.get(type);
         if (strategy == null) {
             throw new IllegalArgumentException("Unsupported receivable type: " + type);
         }
 
-        BigDecimal monthlyRate = effectiveBaseRate.add(strategy.spreadRate());
-        BigDecimal factor = BigDecimal.ONE
-                .add(monthlyRate)
-                .pow(termMonths, MathContext.DECIMAL128);
+        BigDecimal effectiveBaseRate = baseRate != null ? baseRate : defaultBaseRate;
+
+        // A regra de desconto (e a validação dos seus insumos) pertence à strategy do tipo;
+        // o engine só orquestra: deságio em BRL e conversão cambial no final.
+        BigDecimal presentValueBrl = strategy.calculatePresentValueBrl(
+                faceValueBrl, effectiveBaseRate, termMonths);
 
         BigDecimal normalizedFaceValue = faceValueBrl.setScale(MONEY_SCALE, RoundingMode.HALF_EVEN);
-        BigDecimal presentValueBrl = faceValueBrl
-                .divide(factor, MathContext.DECIMAL128)
-                .setScale(MONEY_SCALE, RoundingMode.HALF_EVEN);
         BigDecimal discountAmountBrl = normalizedFaceValue.subtract(presentValueBrl);
 
         if (settlementCurrency == CurrencyCode.BRL) {
