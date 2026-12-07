@@ -1,5 +1,6 @@
 package com.srm.credit_engine.infrastructure.persistence;
 
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import jakarta.persistence.Column;
@@ -75,7 +76,7 @@ public class ReceivableJpaEntity {
 
     public void markAsSettled() {
         if (this.status == ReceivableStatus.SETTLED) {
-            throw new IllegalStateException("Receivable is already settled");
+            throw new ReceivableAlreadySettledException(this.id);
         }
         this.status = ReceivableStatus.SETTLED;
     }

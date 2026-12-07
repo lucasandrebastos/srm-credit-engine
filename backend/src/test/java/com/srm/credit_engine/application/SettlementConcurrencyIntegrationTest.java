@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementResult;
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
@@ -91,7 +92,7 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(loserError)
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(ReceivableAlreadySettledException.class)
                 .hasMessageContaining("already settled by a concurrent request")
                 // prova de que quem barrou foi o @Version, e não a constraint UNIQUE
                 .hasCauseInstanceOf(OptimisticLockingFailureException.class);

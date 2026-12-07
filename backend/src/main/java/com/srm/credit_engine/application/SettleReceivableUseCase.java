@@ -1,5 +1,8 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
+import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
@@ -123,10 +126,10 @@ public class SettleReceivableUseCase {
 
         ReceivableJpaEntity receivable = receivableRepository
                 .findById(receivableId)
-                .orElseThrow(() -> new IllegalArgumentException("Receivable not found: " + receivableId));
+                .orElseThrow(() -> new ReceivableNotFoundException(receivableId));
 
         if (receivable.getStatus() == ReceivableStatus.SETTLED) {
-            throw new IllegalStateException("Receivable already settled: " + receivableId);
+            throw new ReceivableAlreadySettledException(receivableId);
         }
 
         Instant settledAt = Instant.now(clock);
@@ -180,8 +183,7 @@ public class SettleReceivableUseCase {
             return replayOrReject(sameKey.get(), requestHash);
         }
         if (settlementRepository.findByReceivableId(receivableId).isPresent()) {
-            throw new IllegalStateException(
-                    "Receivable already settled by a concurrent request: " + receivableId, concurrentWrite);
+            throw new ReceivableAlreadySettledException(receivableId, concurrentWrite);
         }
         // Nenhuma liquidação concorrente explica o erro: não mascarar (ex.: CHECK violado por bug).
         throw concurrentWrite;
@@ -189,7 +191,7 @@ public class SettleReceivableUseCase {
 
     private SettlementResult replayOrReject(SettlementJpaEntity existing, String requestHash) {
         if (!existing.getRequestHash().equals(requestHash)) {
-            throw new IllegalStateException("Idempotency key reused with different request parameters");
+            throw new IdempotencyConflictException(existing.getIdempotencyKey());
         }
         return toResult(existing);
     }

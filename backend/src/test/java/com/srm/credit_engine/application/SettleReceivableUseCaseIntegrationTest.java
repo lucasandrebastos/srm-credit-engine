@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementResult;
+import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
+import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
@@ -122,7 +125,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
         useCase.execute(new SettleCommand(key, receivable.getId(), "BRL"));
 
         assertThatThrownBy(() -> useCase.execute(new SettleCommand(key, receivable.getId(), "USD")))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(IdempotencyConflictException.class)
                 .hasMessageContaining("different request parameters");
         assertThat(settlementCount(receivable)).isEqualTo(1);
     }
@@ -133,7 +136,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
         useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL"));
 
         assertThatThrownBy(() -> useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL")))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(ReceivableAlreadySettledException.class)
                 .hasMessageContaining("already settled");
         assertThat(settlementCount(receivable)).isEqualTo(1);
     }
@@ -147,6 +150,12 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(statusOf(receivable)).isEqualTo(ReceivableStatus.PENDING);
         assertThat(settlementCount(receivable)).isZero();
+    }
+
+    @Test
+    void shouldRejectUnknownReceivable() {
+        assertThatThrownBy(() -> useCase.execute(new SettleCommand(newKey(), Long.MAX_VALUE, "BRL")))
+                .isInstanceOf(ReceivableNotFoundException.class);
     }
 
     private ReceivableJpaEntity pending(ReceivableType type, String faceValue, LocalDate dueDate) {

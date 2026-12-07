@@ -1,41 +1,69 @@
 package com.srm.credit_engine.api;
 
-import java.time.Instant;
-import java.util.Map;
+import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
+import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
+import java.net.URI;
 import java.util.NoSuchElementException;
 import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/**
+ * Todas as respostas de erro seguem RFC 7807 (application/problem+json). A classe base já converte
+ * os erros do próprio Spring MVC (body ilegível, header obrigatório ausente, validação de @Valid).
+ * Nenhum erro de negócio vira 500; o que chega ao 500 é bug, e o detalhe interno fica só no log.
+ */
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity handleBadRequest(IllegalArgumentException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
-                "timestamp", Instant.now().toString(),
-                "status", 400,
-                "error", "Bad Request",
-                "message", ex.getMessage()));
+    ProblemDetail handleInvalidInput(IllegalArgumentException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "invalid-request", "Invalid request", ex.getMessage());
     }
 
-    @ExceptionHandler(NoSuchElementException.class)
-    public ResponseEntity handleNotFound(NoSuchElementException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
-                "timestamp", Instant.now().toString(),
-                "status", 404,
-                "error", "Not Found",
-                "message", ex.getMessage()));
+    @ExceptionHandler({ReceivableNotFoundException.class, NoSuchElementException.class})
+    ProblemDetail handleNotFound(RuntimeException ex) {
+        return problem(HttpStatus.NOT_FOUND, "not-found", "Resource not found", ex.getMessage());
+    }
+
+    @ExceptionHandler(ReceivableAlreadySettledException.class)
+    ProblemDetail handleAlreadySettled(ReceivableAlreadySettledException ex) {
+        return problem(HttpStatus.CONFLICT, "receivable-already-settled", "Receivable already settled",
+                ex.getMessage());
+    }
+
+    /** 422, não 409: mesma chave com outro pedido (draft IETF do header Idempotency-Key). */
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ProblemDetail handleIdempotencyConflict(IdempotencyConflictException ex) {
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "idempotency-key-reused", "Idempotency key reused",
+                ex.getMessage());
     }
 
     @ExceptionHandler(TimeoutException.class)
-    public ResponseEntity handleTimeout(TimeoutException ex) {
-        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(Map.of(
-                "timestamp", Instant.now().toString(),
-                "status", 504,
-                "error", "Gateway Timeout",
-                "message", "FX provider timed out"));
+    ProblemDetail handleTimeout(TimeoutException ex) {
+        return problem(HttpStatus.GATEWAY_TIMEOUT, "fx-provider-timeout", "FX provider timed out",
+                "The FX rate provider did not respond in time");
+    }
+
+    @ExceptionHandler(Exception.class)
+    ProblemDetail handleUnexpected(Exception ex) {
+        log.error("Unhandled error", ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Internal error",
+                "An unexpected error occurred");
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String code, String title, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create("urn:srm:problem:" + code));
+        problem.setTitle(title);
+        return problem;
     }
 }

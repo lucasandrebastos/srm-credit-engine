@@ -25,7 +25,8 @@
    - Cada recebível é liquidado **integralmente** uma única vez (`PENDING` → `SETTLED`). Liquidações parciais estão fora do escopo do MVP.
    - O endpoint `POST /api/v1/settlements` exige o header `Idempotency-Key` (UUID/string única por intenção de operação).
    - **Mesma `Idempotency-Key` + mesmo payload (hash SHA-256):** retorna a resposta original (`200 OK`) sem reprocessar nem duplicar registro.
-   - **Mesma `Idempotency-Key` + payload divergente:** rejeita com `409 Conflict`.
+   - **Mesma `Idempotency-Key` + payload divergente:** rejeita com `422 Unprocessable Content`, como recomenda o draft IETF do header `Idempotency-Key`. O `409` fica reservado a conflito de estado do recurso.
+   - **Requisições simultâneas com a mesma chave** (duplo clique): apenas uma grava; a outra recebe a mesma liquidação (replay).
    - **Recebível já `SETTLED` com nova `Idempotency-Key`:** rejeita com `409 Conflict` (protegido por `status` + `@Version` / Optimistic Locking).
 
 ## 2. Perguntas ao Negócio (Cenário Real)
