@@ -1,16 +1,18 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
+import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
+import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.pricing.CurrencyCode;
 import com.srm.credit_engine.domain.pricing.PricingEngine;
 import com.srm.credit_engine.domain.pricing.PricingResult;
-import com.srm.credit_engine.infrastructure.persistence.IdempotencyKeyJpaEntity;
+import com.srm.credit_engine.domain.pricing.TermCalculator;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
-import com.srm.credit_engine.infrastructure.persistence.SettlementJpaEntity;
-import com.srm.credit_engine.infrastructure.persistence.IdempotencyKeyJpaRepository;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
+import com.srm.credit_engine.infrastructure.persistence.SettlementJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.SettlementJpaRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -23,39 +25,47 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SettleReceivableUseCase {
 
     private static final BigDecimal BRL_RATE = BigDecimal.ONE.setScale(6, RoundingMode.HALF_EVEN);
+    private static final int RATE_SCALE = 6;
+    private static final int MONEY_SCALE = 2;
 
     private final ReceivableJpaRepository receivableRepository;
     private final SettlementJpaRepository settlementRepository;
-    private final IdempotencyKeyJpaRepository idempotencyKeyRepository;
     private final PricingEngine pricingEngine;
     private final FxRateProvider fxRateProvider;
     private final Clock clock;
+    private final TransactionTemplate writeTransaction;
+    private final TransactionTemplate readTransaction;
 
     public SettleReceivableUseCase(
             ReceivableJpaRepository receivableRepository,
             SettlementJpaRepository settlementRepository,
-            IdempotencyKeyJpaRepository idempotencyKeyRepository,
             PricingEngine pricingEngine,
             FxRateProvider fxRateProvider,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.receivableRepository = Objects.requireNonNull(receivableRepository);
         this.settlementRepository = Objects.requireNonNull(settlementRepository);
-        this.idempotencyKeyRepository = Objects.requireNonNull(idempotencyKeyRepository);
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
         this.fxRateProvider = Objects.requireNonNull(fxRateProvider);
         this.clock = Objects.requireNonNull(clock);
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
     }
 
     /**
      * O instante da liquidação não faz parte do comando: ele é definido pelo relógio do servidor
-     * (SPEC item 4), pois determina a taxa de câmbio vigente e não pode ser escolhido pelo cliente.
+     * (SPEC item 4), pois determina o prazo e a taxa de câmbio vigente e não pode ser escolhido pelo cliente.
      */
     public record SettleCommand(
             String idempotencyKey,
@@ -68,8 +78,10 @@ public class SettleReceivableUseCase {
             Long receivableId,
             String status,
             String paymentCurrency,
+            int termMonths,
             BigDecimal baseRate,
             BigDecimal spreadRate,
+            Long fxRateId,
             BigDecimal fxRateUsed,
             BigDecimal presentValueBrl,
             BigDecimal discountAmountBrl,
@@ -77,7 +89,11 @@ public class SettleReceivableUseCase {
             Instant settledAt) {
     }
 
-    @Transactional
+    /**
+     * Liquida em uma transação. Se uma requisição concorrente vencer a disputa pelo mesmo recebível
+     * (optimistic locking) ou pela mesma chave (UNIQUE), esta transação é desfeita e o resultado é
+     * decidido relendo o banco numa transação nova: replay, conflito de chave ou recebível já liquidado.
+     */
     public SettlementResult execute(SettleCommand command) {
         Objects.requireNonNull(command, "command is required");
 
@@ -91,79 +107,101 @@ public class SettleReceivableUseCase {
         // O hash cobre apenas o que o cliente envia; assim um retry com a mesma chave é reconhecido.
         String requestHash = computeHash(receivableId, paymentCurrency);
 
-        Optional<IdempotencyKeyJpaEntity> existingKey = idempotencyKeyRepository.findById(idempotencyKey);
-        if (existingKey.isPresent()) {
-            IdempotencyKeyJpaEntity record = existingKey.get();
-            if (!record.getRequestHash().equals(requestHash)) {
-                throw new IllegalStateException("Idempotency key reused with different request parameters");
-            }
-            SettlementJpaEntity existingSettlement = settlementRepository
-                    .findByIdempotencyKey(idempotencyKey)
-                    .orElseThrow(() -> new IllegalStateException("Idempotency record found without settlement"));
-            return toResult(existingSettlement, ReceivableStatus.SETTLED);
+        try {
+            return writeTransaction.execute(status ->
+                    settle(idempotencyKey, receivableId, paymentCurrency, requestHash));
+        } catch (OptimisticLockingFailureException | DataIntegrityViolationException concurrentWrite) {
+            return readTransaction.execute(status ->
+                    resolveConcurrentWrite(concurrentWrite, idempotencyKey, receivableId, requestHash));
+        }
+    }
+
+    private SettlementResult settle(
+            String idempotencyKey, Long receivableId, String paymentCurrency, String requestHash) {
+        // A liquidação é o próprio registro de idempotência: mesma chave devolve o resultado gravado.
+        Optional<SettlementJpaEntity> previous = settlementRepository.findByIdempotencyKey(idempotencyKey);
+        if (previous.isPresent()) {
+            return replayOrReject(previous.get(), requestHash);
         }
 
         ReceivableJpaEntity receivable = receivableRepository
-                .findByIdForUpdate(receivableId)
-                .orElseThrow(() -> new IllegalArgumentException("Receivable not found: " + receivableId));
+                .findById(receivableId)
+                .orElseThrow(() -> new ReceivableNotFoundException(receivableId));
 
         if (receivable.getStatus() == ReceivableStatus.SETTLED) {
-            throw new IllegalStateException("Receivable already settled: " + receivableId);
+            throw new ReceivableAlreadySettledException(receivableId);
         }
 
-        Instant effectiveSettledAt = Instant.now(clock);
+        Instant settledAt = Instant.now(clock);
+        int termMonths = TermCalculator.termInMonths(settledAt, receivable.getDueDate());
 
         CurrencyCode targetCurrency = CurrencyCode.valueOf(paymentCurrency);
         // C3: a taxa gravada é quantos BRL valem 1 USD. USD = valor presente em BRL já arredondado / essa taxa.
-        BigDecimal fxRateUsed = targetCurrency == CurrencyCode.BRL
-                ? BRL_RATE
-                : resolveFxRate(CurrencyCode.USD.name(), CurrencyCode.BRL.name(), effectiveSettledAt);
+        FxRate fxRate = targetCurrency == CurrencyCode.USD
+                ? resolveFxRate(settledAt)
+                : null;
+        BigDecimal fxRateUsed = fxRate != null
+                ? fxRate.getRate().setScale(RATE_SCALE, RoundingMode.HALF_EVEN)
+                : BRL_RATE;
 
         PricingResult pricing = pricingEngine.price(
                 receivable.getReceivableType(),
                 receivable.getFaceValue(),
-                null, // usa defaultBaseRate do PricingEngine (ou passe uma taxa base explícita se houver)
-                receivable.getTermMonths(),
+                null,
+                termMonths,
                 targetCurrency,
-                targetCurrency == CurrencyCode.USD ? fxRateUsed : null);
+                fxRate != null ? fxRateUsed : null);
 
         receivable.markAsSettled();
-        receivableRepository.save(receivable);
+        // Flush ANTES do INSERT: o UPDATE ... WHERE version = ? é o ponto de disputa. A requisição
+        // perdedora espera o commit da vencedora, afeta 0 linhas e recebe OptimisticLockingFailure.
+        receivableRepository.saveAndFlush(receivable);
 
         SettlementJpaEntity settlement = new SettlementJpaEntity(
                 receivable.getId(),
                 paymentCurrency,
-                pricing.baseRate().setScale(6, RoundingMode.HALF_EVEN),
-                pricing.spreadRate().setScale(6, RoundingMode.HALF_EVEN),
+                termMonths,
+                pricing.baseRate().setScale(RATE_SCALE, RoundingMode.HALF_EVEN),
+                pricing.spreadRate().setScale(RATE_SCALE, RoundingMode.HALF_EVEN),
+                fxRate != null ? fxRate.getId() : null,
                 fxRateUsed,
-                pricing.presentValueBrl().setScale(2, RoundingMode.HALF_EVEN),
-                pricing.discountAmountBrl().setScale(2, RoundingMode.HALF_EVEN),
-                pricing.settledAmount().setScale(2, RoundingMode.HALF_EVEN),
-                idempotencyKey,
-                effectiveSettledAt);
-
-        SettlementJpaEntity savedSettlement = settlementRepository.save(settlement);
-
-        String serializedResponse = toSerializedSummary(savedSettlement, receivable.getStatus());
-        IdempotencyKeyJpaEntity idempotencyRecord = new IdempotencyKeyJpaEntity(
+                pricing.presentValueBrl().setScale(MONEY_SCALE, RoundingMode.HALF_EVEN),
+                pricing.discountAmountBrl().setScale(MONEY_SCALE, RoundingMode.HALF_EVEN),
+                pricing.settledAmount().setScale(MONEY_SCALE, RoundingMode.HALF_EVEN),
                 idempotencyKey,
                 requestHash,
-                201,
-                serializedResponse);
-        idempotencyKeyRepository.save(idempotencyRecord);
+                settledAt);
 
-        return toResult(savedSettlement, receivable.getStatus());
+        return toResult(settlementRepository.save(settlement));
     }
 
-    private BigDecimal resolveFxRate(String baseCurrency, String quoteCurrency, Instant asOf) {
-        if (baseCurrency.equals(quoteCurrency)) {
-            return BRL_RATE;
+    private SettlementResult resolveConcurrentWrite(
+            RuntimeException concurrentWrite, String idempotencyKey, Long receivableId, String requestHash) {
+        Optional<SettlementJpaEntity> sameKey = settlementRepository.findByIdempotencyKey(idempotencyKey);
+        if (sameKey.isPresent()) {
+            // Duplo clique / retry simultâneo: as duas chamadas recebem a mesma liquidação.
+            return replayOrReject(sameKey.get(), requestHash);
         }
-        FxRate fxRate = fxRateProvider.getLatestRate(baseCurrency, quoteCurrency, asOf);
+        if (settlementRepository.findByReceivableId(receivableId).isPresent()) {
+            throw new ReceivableAlreadySettledException(receivableId, concurrentWrite);
+        }
+        // Nenhuma liquidação concorrente explica o erro: não mascarar (ex.: CHECK violado por bug).
+        throw concurrentWrite;
+    }
+
+    private SettlementResult replayOrReject(SettlementJpaEntity existing, String requestHash) {
+        if (!existing.getRequestHash().equals(requestHash)) {
+            throw new IdempotencyConflictException(existing.getIdempotencyKey());
+        }
+        return toResult(existing);
+    }
+
+    private FxRate resolveFxRate(Instant asOf) {
+        FxRate fxRate = fxRateProvider.getLatestRate(CurrencyCode.USD.name(), CurrencyCode.BRL.name(), asOf);
         if (fxRate == null || fxRate.getRate() == null || fxRate.getRate().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Invalid FX rate for " + baseCurrency + "/" + quoteCurrency);
+            throw new IllegalArgumentException("Invalid FX rate for USD/BRL");
         }
-        return fxRate.getRate().setScale(6, RoundingMode.HALF_EVEN);
+        return fxRate;
     }
 
     private String normalizeKey(String key) {
@@ -195,22 +233,16 @@ public class SettleReceivableUseCase {
         }
     }
 
-    private String toSerializedSummary(SettlementJpaEntity s, ReceivableStatus status) {
-        return "settlementId=" + s.getId()
-                + ",receivableId=" + s.getReceivableId()
-                + ",status=" + status.name()
-                + ",currency=" + s.getPaymentCurrency()
-                + ",settledAmount=" + s.getSettledAmount();
-    }
-
-    private SettlementResult toResult(SettlementJpaEntity s, ReceivableStatus status) {
+    private SettlementResult toResult(SettlementJpaEntity s) {
         return new SettlementResult(
                 s.getId(),
                 s.getReceivableId(),
-                status.name(),
+                ReceivableStatus.SETTLED.name(),
                 s.getPaymentCurrency(),
+                s.getTermMonths(),
                 s.getBaseRate(),
                 s.getSpreadRate(),
+                s.getFxRateId(),
                 s.getFxRateUsed(),
                 s.getPresentValueBrl(),
                 s.getDiscountAmountBrl(),

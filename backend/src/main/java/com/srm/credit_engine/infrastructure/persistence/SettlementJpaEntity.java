@@ -1,15 +1,20 @@
-package com.srm.credit_engine.infrastructure.persistence ;
+package com.srm.credit_engine.infrastructure.persistence;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 
+/**
+ * Registro imutável de uma liquidação: guarda todos os insumos e resultados do cálculo.
+ * Não há setters; o banco rejeita UPDATE/DELETE (trigger da migração V2).
+ * A linha também é o registro de idempotência ({@code idempotencyKey} único + {@code requestHash}).
+ */
 @Entity
 @Table(name = "settlements")
 public class SettlementJpaEntity {
@@ -24,11 +29,18 @@ public class SettlementJpaEntity {
     @Column(name = "payment_currency", nullable = false, length = 8, updatable = false)
     private String paymentCurrency;
 
+    @Column(name = "term_months", nullable = false, updatable = false)
+    private Integer termMonths;
+
     @Column(name = "base_rate", nullable = false, precision = 19, scale = 6, updatable = false)
     private BigDecimal baseRate;
 
     @Column(name = "spread_rate", nullable = false, precision = 19, scale = 6, updatable = false)
     private BigDecimal spreadRate;
+
+    /** Taxa vigente usada (null em BRL). */
+    @Column(name = "fx_rate_id", updatable = false)
+    private Long fxRateId;
 
     @Column(name = "fx_rate_used", nullable = false, precision = 19, scale = 6, updatable = false)
     private BigDecimal fxRateUsed;
@@ -45,6 +57,9 @@ public class SettlementJpaEntity {
     @Column(name = "idempotency_key", nullable = false, unique = true, length = 128, updatable = false)
     private String idempotencyKey;
 
+    @Column(name = "request_hash", nullable = false, length = 64, updatable = false)
+    private String requestHash;
+
     @Column(name = "settled_at", nullable = false, updatable = false)
     private Instant settledAt;
 
@@ -54,31 +69,31 @@ public class SettlementJpaEntity {
     public SettlementJpaEntity(
             Long receivableId,
             String paymentCurrency,
+            int termMonths,
             BigDecimal baseRate,
             BigDecimal spreadRate,
+            Long fxRateId,
             BigDecimal fxRateUsed,
             BigDecimal presentValueBrl,
             BigDecimal discountAmountBrl,
             BigDecimal settledAmount,
             String idempotencyKey,
+            String requestHash,
             Instant settledAt) {
         this.receivableId = receivableId;
         this.paymentCurrency = paymentCurrency;
+        this.termMonths = termMonths;
         this.baseRate = baseRate;
         this.spreadRate = spreadRate;
+        this.fxRateId = fxRateId;
         this.fxRateUsed = fxRateUsed;
         this.presentValueBrl = presentValueBrl;
         this.discountAmountBrl = discountAmountBrl;
         this.settledAmount = settledAmount;
         this.idempotencyKey = idempotencyKey;
-        this.settledAt = settledAt;
-    }
-
-    @PrePersist
-    void prePersist() {
-        if (this.settledAt == null) {
-            this.settledAt = Instant.now();
-        }
+        this.requestHash = requestHash;
+        // O instante vem do relógio do servidor no caso de uso; sem valor padrão escondido aqui.
+        this.settledAt = Objects.requireNonNull(settledAt, "settledAt is required");
     }
 
     public Long getId() {
@@ -93,12 +108,20 @@ public class SettlementJpaEntity {
         return paymentCurrency;
     }
 
+    public Integer getTermMonths() {
+        return termMonths;
+    }
+
     public BigDecimal getBaseRate() {
         return baseRate;
     }
 
     public BigDecimal getSpreadRate() {
         return spreadRate;
+    }
+
+    public Long getFxRateId() {
+        return fxRateId;
     }
 
     public BigDecimal getFxRateUsed() {
@@ -119,6 +142,10 @@ public class SettlementJpaEntity {
 
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 
     public Instant getSettledAt() {
