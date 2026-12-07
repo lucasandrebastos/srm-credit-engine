@@ -2,6 +2,7 @@ package com.srm.credit_engine.domain.pricing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.srm.credit_engine.domain.model.ReceivableType;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +19,7 @@ class PricingEngineGoldenCasesTest {
                 new DuplicataMercantilStrategy(),
                 new ChequePreDatadoStrategy()
         );
-        pricingEngine = new PricingEngine(strategies);
+        pricingEngine = new PricingEngine(BASE_RATE, strategies);
     }
 
     @Test
@@ -34,7 +35,7 @@ class PricingEngineGoldenCasesTest {
 
         assertEquals(new BigDecimal("92859.94"), result.presentValueBrl());
         assertEquals(new BigDecimal("7140.06"), result.discountAmountBrl());
-        assertEquals(new BigDecimal("92859.94"), result.finalAmount());
+        assertEquals(new BigDecimal("92859.94"), result.settledAmount());
     }
 
     @Test
@@ -50,7 +51,7 @@ class PricingEngineGoldenCasesTest {
 
         assertEquals(new BigDecimal("23337.77"), result.presentValueBrl());
         assertEquals(new BigDecimal("1662.23"), result.discountAmountBrl());
-        assertEquals(new BigDecimal("23337.77"), result.finalAmount());
+        assertEquals(new BigDecimal("23337.77"), result.settledAmount());
     }
 
     @Test
@@ -66,6 +67,6 @@ class PricingEngineGoldenCasesTest {
 
         assertEquals(new BigDecimal("92859.94"), result.presentValueBrl());
         assertEquals(new BigDecimal("7140.06"), result.discountAmountBrl());
-        assertEquals(new BigDecimal("17094.67"), result.finalAmount());
+        assertEquals(new BigDecimal("17094.67"), result.settledAmount());
     }
 }

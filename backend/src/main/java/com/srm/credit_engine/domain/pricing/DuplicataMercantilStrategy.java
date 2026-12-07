@@ -3,6 +3,7 @@ package com.srm.credit_engine.domain.pricing;
 
 import java.math.BigDecimal;
 
+import com.srm.credit_engine.domain.model.ReceivableType;
 import org.springframework.stereotype.Component;
 
 @Component

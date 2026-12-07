@@ -1,5 +1,7 @@
 package com.srm.credit_engine.domain.pricing;
 
+import com.srm.credit_engine.domain.model.ReceivableType;
+
 import java.math.BigDecimal;
 
 public interface PricingStrategy {

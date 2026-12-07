@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: srm-postgres
+    environment:
+      POSTGRES_DB: credit_engine
+      POSTGRES_USER: srm
+      POSTGRES_PASSWORD: srm_secret
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U srm -d credit_engine"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: srm-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/credit_engine
+      SPRING_DATASOURCE_USERNAME: srm
+      SPRING_DATASOURCE_PASSWORD: srm_secret
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres_data:
