@@ -22,8 +22,11 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SettleReceivableUseCase {
@@ -37,18 +40,24 @@ public class SettleReceivableUseCase {
     private final PricingEngine pricingEngine;
     private final FxRateProvider fxRateProvider;
     private final Clock clock;
+    private final TransactionTemplate writeTransaction;
+    private final TransactionTemplate readTransaction;
 
     public SettleReceivableUseCase(
             ReceivableJpaRepository receivableRepository,
             SettlementJpaRepository settlementRepository,
             PricingEngine pricingEngine,
             FxRateProvider fxRateProvider,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.receivableRepository = Objects.requireNonNull(receivableRepository);
         this.settlementRepository = Objects.requireNonNull(settlementRepository);
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
         this.fxRateProvider = Objects.requireNonNull(fxRateProvider);
         this.clock = Objects.requireNonNull(clock);
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
     }
 
     /**
@@ -77,7 +86,11 @@ public class SettleReceivableUseCase {
             Instant settledAt) {
     }
 
-    @Transactional
+    /**
+     * Liquida em uma transação. Se uma requisição concorrente vencer a disputa pelo mesmo recebível
+     * (optimistic locking) ou pela mesma chave (UNIQUE), esta transação é desfeita e o resultado é
+     * decidido relendo o banco numa transação nova: replay, conflito de chave ou recebível já liquidado.
+     */
     public SettlementResult execute(SettleCommand command) {
         Objects.requireNonNull(command, "command is required");
 
@@ -91,17 +104,25 @@ public class SettleReceivableUseCase {
         // O hash cobre apenas o que o cliente envia; assim um retry com a mesma chave é reconhecido.
         String requestHash = computeHash(receivableId, paymentCurrency);
 
+        try {
+            return writeTransaction.execute(status ->
+                    settle(idempotencyKey, receivableId, paymentCurrency, requestHash));
+        } catch (OptimisticLockingFailureException | DataIntegrityViolationException concurrentWrite) {
+            return readTransaction.execute(status ->
+                    resolveConcurrentWrite(concurrentWrite, idempotencyKey, receivableId, requestHash));
+        }
+    }
+
+    private SettlementResult settle(
+            String idempotencyKey, Long receivableId, String paymentCurrency, String requestHash) {
         // A liquidação é o próprio registro de idempotência: mesma chave devolve o resultado gravado.
         Optional<SettlementJpaEntity> previous = settlementRepository.findByIdempotencyKey(idempotencyKey);
         if (previous.isPresent()) {
-            if (!previous.get().getRequestHash().equals(requestHash)) {
-                throw new IllegalStateException("Idempotency key reused with different request parameters");
-            }
-            return toResult(previous.get());
+            return replayOrReject(previous.get(), requestHash);
         }
 
         ReceivableJpaEntity receivable = receivableRepository
-                .findByIdForUpdate(receivableId)
+                .findById(receivableId)
                 .orElseThrow(() -> new IllegalArgumentException("Receivable not found: " + receivableId));
 
         if (receivable.getStatus() == ReceivableStatus.SETTLED) {
@@ -129,7 +150,9 @@ public class SettleReceivableUseCase {
                 fxRate != null ? fxRateUsed : null);
 
         receivable.markAsSettled();
-        receivableRepository.save(receivable);
+        // Flush ANTES do INSERT: o UPDATE ... WHERE version = ? é o ponto de disputa. A requisição
+        // perdedora espera o commit da vencedora, afeta 0 linhas e recebe OptimisticLockingFailure.
+        receivableRepository.saveAndFlush(receivable);
 
         SettlementJpaEntity settlement = new SettlementJpaEntity(
                 receivable.getId(),
@@ -147,6 +170,28 @@ public class SettleReceivableUseCase {
                 settledAt);
 
         return toResult(settlementRepository.save(settlement));
+    }
+
+    private SettlementResult resolveConcurrentWrite(
+            RuntimeException concurrentWrite, String idempotencyKey, Long receivableId, String requestHash) {
+        Optional<SettlementJpaEntity> sameKey = settlementRepository.findByIdempotencyKey(idempotencyKey);
+        if (sameKey.isPresent()) {
+            // Duplo clique / retry simultâneo: as duas chamadas recebem a mesma liquidação.
+            return replayOrReject(sameKey.get(), requestHash);
+        }
+        if (settlementRepository.findByReceivableId(receivableId).isPresent()) {
+            throw new IllegalStateException(
+                    "Receivable already settled by a concurrent request: " + receivableId, concurrentWrite);
+        }
+        // Nenhuma liquidação concorrente explica o erro: não mascarar (ex.: CHECK violado por bug).
+        throw concurrentWrite;
+    }
+
+    private SettlementResult replayOrReject(SettlementJpaEntity existing, String requestHash) {
+        if (!existing.getRequestHash().equals(requestHash)) {
+            throw new IllegalStateException("Idempotency key reused with different request parameters");
+        }
+        return toResult(existing);
     }
 
     private FxRate resolveFxRate(Instant asOf) {
