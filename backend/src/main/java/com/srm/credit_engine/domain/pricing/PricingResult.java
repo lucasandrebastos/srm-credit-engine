@@ -6,7 +6,10 @@ public record PricingResult(
         BigDecimal faceValueBrl,
         BigDecimal presentValueBrl,
         BigDecimal discountAmountBrl,
+        BigDecimal baseRate,
+        BigDecimal spreadRate,
         CurrencyCode settlementCurrency,
-        BigDecimal fxRateUsed,
-        BigDecimal finalAmount
+        BigDecimal fxRateApplied,
+        BigDecimal settledAmount
+
 ) {}

@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: srm-credit-engine
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/credit_engine}
+    username: ${SPRING_DATASOURCE_USERNAME:srm}
+    password: ${SPRING_DATASOURCE_PASSWORD:srm_secret}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  pricing:
+    default-base-rate: 0.01 # 1,00% a.m.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,info
