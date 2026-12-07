@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
-import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementResult;
+import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementOutcome;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
@@ -68,7 +68,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
     void shouldSettleGoldenCaseC1InBrlAndPersistAuditTrail() {
         ReceivableJpaEntity receivable = pending(ReceivableType.DUPLICATA_MERCANTIL, "100000.00", DUE_IN_3_MONTHS);
 
-        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL"));
+        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL")).settlement();
 
         assertThat(result.termMonths()).isEqualTo(3);
         assertThat(result.presentValueBrl()).isEqualTo(new BigDecimal("92859.94"));
@@ -85,7 +85,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
     void shouldSettleGoldenCaseC3InUsdRecordingTheFxRateUsed() {
         ReceivableJpaEntity receivable = pending(ReceivableType.DUPLICATA_MERCANTIL, "100000.00", DUE_IN_3_MONTHS);
 
-        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "USD"));
+        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "USD")).settlement();
 
         assertThat(result.paymentCurrency()).isEqualTo("USD");
         assertThat(result.fxRateId()).isEqualTo(currentFxRateId);
@@ -98,7 +98,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
     void shouldAuditTheRealSpreadOfTheReceivableType() {
         ReceivableJpaEntity receivable = pending(ReceivableType.CHEQUE_PRE_DATADO, "25000.00", DUE_IN_2_MONTHS);
 
-        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL"));
+        SettlementResult result = useCase.execute(new SettleCommand(newKey(), receivable.getId(), "BRL")).settlement();
 
         assertThat(result.baseRate()).isEqualTo(new BigDecimal("0.010000"));
         assertThat(result.spreadRate()).isEqualTo(new BigDecimal("0.025000"));
@@ -110,11 +110,13 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
         ReceivableJpaEntity receivable = pending(ReceivableType.DUPLICATA_MERCANTIL, "100000.00", DUE_IN_3_MONTHS);
         SettleCommand command = new SettleCommand(newKey(), receivable.getId(), "USD");
 
-        SettlementResult first = useCase.execute(command);
+        SettlementOutcome first = useCase.execute(command);
         clock.advance(Duration.ofSeconds(30)); // retry de rede chega depois
-        SettlementResult retry = useCase.execute(command);
+        SettlementOutcome retry = useCase.execute(command);
 
-        assertThat(retry).isEqualTo(first);
+        assertThat(first.created()).isTrue();
+        assertThat(retry.created()).isFalse();
+        assertThat(retry.settlement()).isEqualTo(first.settlement());
         assertThat(settlementCount(receivable)).isEqualTo(1);
     }
 
