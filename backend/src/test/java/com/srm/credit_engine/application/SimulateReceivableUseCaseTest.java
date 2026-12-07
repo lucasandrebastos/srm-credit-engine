@@ -2,6 +2,7 @@ package com.srm.credit_engine.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.srm.credit_engine.application.SimulateReceivableUseCase.SimulateCommand;
@@ -82,10 +83,9 @@ class SimulateReceivableUseCaseTest {
     }
 
     @Test
-    void shouldSimulateBrlReceivableDefaultingPaymentCurrencyToOrigin() {
+    void shouldDefaultPaymentCurrencyToBrlWithoutQueryingFx() {
         SimulateCommand command = new SimulateCommand(
-                "BRL",
-                new BigDecimal("25000.00"),
+new BigDecimal("25000.00"),
                 ReceivableType.CHEQUE_PRE_DATADO,
                 2,
                 null,
@@ -93,8 +93,9 @@ class SimulateReceivableUseCaseTest {
 
         SimulationResult result = useCase.execute(command);
 
-        assertEquals("BRL", result.currency());
+        assertNull(capturedAsOf.get(), "BRL payment must not depend on an FX rate");
         assertEquals("BRL", result.paymentCurrency());
+        assertEquals(BigDecimal.ONE, result.fxRateApplied());
         assertEquals(2, result.termMonths());
         assertEquals(new BigDecimal("25000.00"), result.faceValue());
         assertEquals(new BigDecimal("23337.77"), result.presentValue());
@@ -106,8 +107,7 @@ class SimulateReceivableUseCaseTest {
     void shouldSimulateCrossCurrencyUsdUsingProvidedAsOfTimestamp() {
         Instant referenceTime = Instant.parse("2026-12-07T15:00:00Z");
         SimulateCommand command = new SimulateCommand(
-                "BRL",
-                new BigDecimal("100000.00"),
+new BigDecimal("100000.00"),
                 ReceivableType.DUPLICATA_MERCANTIL,
                 3,
                 "USD",
@@ -117,7 +117,6 @@ class SimulateReceivableUseCaseTest {
 
         assertNotNull(capturedAsOf.get());
         assertEquals(referenceTime, capturedAsOf.get());
-        assertEquals("BRL", result.currency());
         assertEquals("USD", result.paymentCurrency());
         assertEquals(new BigDecimal("92859.94"), result.presentValue());
         assertEquals(new BigDecimal("7140.06"), result.discountAmount());
@@ -133,8 +132,7 @@ class SimulateReceivableUseCaseTest {
     @Test
     void shouldRejectNonPositiveFaceValue() {
         SimulateCommand command = new SimulateCommand(
-                "BRL",
-                BigDecimal.ZERO,
+BigDecimal.ZERO,
                 ReceivableType.DUPLICATA_MERCANTIL,
                 3,
                 "BRL",
@@ -146,8 +144,7 @@ class SimulateReceivableUseCaseTest {
     @Test
     void shouldRejectTermMonthsLessThanOne() {
         SimulateCommand command = new SimulateCommand(
-                "BRL",
-                new BigDecimal("10000.00"),
+new BigDecimal("10000.00"),
                 ReceivableType.DUPLICATA_MERCANTIL,
                 0,
                 "BRL",
@@ -160,8 +157,7 @@ class SimulateReceivableUseCaseTest {
     void shouldRejectNonPositiveFxRateWhenSettlingInUsd() {
         configuredFxRate.set(BigDecimal.ZERO);
         SimulateCommand command = new SimulateCommand(
-                "BRL",
-                new BigDecimal("100000.00"),
+new BigDecimal("100000.00"),
                 ReceivableType.DUPLICATA_MERCANTIL,
                 3,
                 "USD",

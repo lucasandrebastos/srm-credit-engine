@@ -23,8 +23,8 @@ public class SimulateReceivableUseCase {
         this.fxRateProvider = fxRateProvider;
     }
 
+    /** O valor de face é sempre em BRL; {@code paymentCurrency} nulo ou vazio significa BRL. */
     public record SimulateCommand(
-            String currency,
             BigDecimal faceValue,
             ReceivableType type,
             int termMonths,
@@ -33,7 +33,6 @@ public class SimulateReceivableUseCase {
     }
 
     public record SimulationResult(
-            String currency,
             int termMonths,
             BigDecimal faceValue,
             BigDecimal spreadRate,
@@ -49,18 +48,16 @@ public class SimulateReceivableUseCase {
 
         Receivable receivable = new Receivable(
                 null,
-                command.currency(),
                 command.faceValue(),
                 command.type(),
                 command.termMonths());
 
-        CurrencyCode originCurrency = CurrencyCode.valueOf(receivable.getCurrency());
         CurrencyCode targetCurrency = (command.paymentCurrency() == null || command.paymentCurrency().isBlank())
-                ? originCurrency
+                ? CurrencyCode.BRL
                 : CurrencyCode.valueOf(command.paymentCurrency().trim().toUpperCase());
 
         BigDecimal fxRateBrlPerUsd = null;
-        if (!originCurrency.equals(targetCurrency)) {
+        if (targetCurrency == CurrencyCode.USD) {
             Instant referenceTime = command.asOf() != null ? command.asOf() : Instant.now();
             FxRate fxRate = fxRateProvider.getLatestRate(
                     CurrencyCode.USD.name(),
@@ -71,14 +68,13 @@ public class SimulateReceivableUseCase {
 
         PricingResult pricing = pricingEngine.price(
                 receivable.getType(),
-                receivable.getFaceValue(),
+                receivable.getFaceValueBrl(),
                 null,
                 receivable.getTermMonths(),
                 targetCurrency,
                 fxRateBrlPerUsd);
 
         return new SimulationResult(
-                receivable.getCurrency(),
                 receivable.getTermMonths(),
                 pricing.faceValueBrl(),
                 pricing.spreadRate(),
