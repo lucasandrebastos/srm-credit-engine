@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "receivables")
@@ -33,8 +34,8 @@ public class ReceivableJpaEntity {
     @Column(name = "face_value", nullable = false, precision = 19, scale = 2)
     private BigDecimal faceValue;
 
-    @Column(name = "term_months", nullable = false)
-    private Integer termMonths;
+    @Column(name = "due_date", nullable = false)
+    private LocalDate dueDate;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
@@ -54,11 +55,11 @@ public class ReceivableJpaEntity {
             String assignorName,
             ReceivableType receivableType,
             BigDecimal faceValue,
-            Integer termMonths) {
+            LocalDate dueDate) {
         this.assignorName = assignorName;
         this.receivableType = receivableType;
         this.faceValue = faceValue;
-        this.termMonths = termMonths;
+        this.dueDate = dueDate;
         this.status = ReceivableStatus.PENDING;
     }
 
@@ -95,8 +96,8 @@ public class ReceivableJpaEntity {
         return faceValue;
     }
 
-    public Integer getTermMonths() {
-        return termMonths;
+    public LocalDate getDueDate() {
+        return dueDate;
     }
 
     public ReceivableStatus getStatus() {
