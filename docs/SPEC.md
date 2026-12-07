@@ -5,7 +5,12 @@
 1. **Unidade do prazo e regime de capitalização:**
    - O prazo da operação (`termMonths`) é expresso em **meses inteiros** (`integer >= 1`), com juros compostos mensais pela fórmula:
      `Valor Presente = Valor de Face / (1 + Taxa Base + Spread) ^ Prazo`
-   - Caso a entrada informe data de vencimento no frontend/API, o sistema converte ou exige a quantidade de meses inteiros da operação conforme regra da mesa (para o MVP, o contrato da API recebe explicitamente `termMonths`, garantindo determinismo).
+   - O operador informa a **data de vencimento**; o backend a converte em `termMonths` (`TermCalculator`):
+     - **Meses de calendário** entre a data da operação e o vencimento, **arredondando para cima**: mês iniciado conta como mês cheio (45 dias → 2 meses; 2 meses e 1 dia → 3 meses). É a escolha conservadora para o fundo, que compra o risco; o custo recai sobre o cedente.
+     - A **data da operação** vem do relógio do servidor no fuso `America/Sao_Paulo` (às 22h de Brasília ainda é "hoje", embora em UTC já seja amanhã). O cliente não escolhe a data de referência.
+     - Vencimento igual ou anterior à data da operação é rejeitado.
+     - Fim de mês segue o calendário do `java.time`: 31/01 + 1 mês = 28/02, logo 31/01 → 01/03 conta 2 meses.
+   - **Simplificação consciente:** a prática de mercado é capitalização **pro rata** (`(1+i)^(dc/30)` em dias corridos ou `(1+i)^(du/252)` em dias úteis), sem arredondar o prazo. Não foi adotada para manter o expoente inteiro dos golden cases e o `BigDecimal.pow` exato; ver pergunta 1 e `DECISIONS.md`.
 2. **Origem e valor da Taxa Base:**
    - A Taxa Base mensal (`baseRate`) é configurável por parâmetro da aplicação (`1,00% a.m.` = `0.01` por padrão, alinhado aos golden cases), representando o custo de oportunidade do fundo (proxy CDI/benchmark interno da mesa).
 3. **Política de arredondamento e precisão numérica:**
