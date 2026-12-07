@@ -1,5 +1,6 @@
 package com.srm.credit_engine.support;
 
+import com.srm.credit_engine.infrastructure.fx.LocalFxRateProvider;
 import java.time.Instant;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -27,5 +28,12 @@ public class IntegrationTestConfig {
     @Primary
     MutableClock testClock() {
         return new MutableClock(BASE_INSTANT);
+    }
+
+    /** Transparente enquanto não for armado; só os testes de concorrência usam a barreira. */
+    @Bean
+    @Primary
+    GatedFxRateProvider gatedFxRateProvider(LocalFxRateProvider realProvider) {
+        return new GatedFxRateProvider(realProvider);
     }
 }
