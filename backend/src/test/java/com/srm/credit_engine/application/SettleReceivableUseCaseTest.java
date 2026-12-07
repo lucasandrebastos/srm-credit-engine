@@ -23,7 +23,11 @@ import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
 import com.srm.credit_engine.infrastructure.persistence.SettlementJpaRepository;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +48,40 @@ class SettleReceivableUseCaseTest {
     private AtomicLong settlementIdSeq;
     private String requestedFxBase;
     private String requestedFxQuote;
+    private Instant requestedFxAsOf;
+    private MutableClock clock;
+
+    /** Relógio de teste que pode ser avançado para simular um retry em outro instante. */
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant start) {
+            this.now = start;
+        }
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
 
     @BeforeEach
     void setUp() {
+        clock = new MutableClock(Instant.parse("2026-12-07T16:00:00Z"));
         receivablesStore = new HashMap<>();
         settlementsByKey = new HashMap<>();
         settlementsByReceivable = new HashMap<>();
@@ -107,6 +142,7 @@ class SettleReceivableUseCaseTest {
                     Instant asOf) {
                 requestedFxBase = baseCurrency;
                 requestedFxQuote = quoteCurrency;
+                requestedFxAsOf = asOf;
                 Instant effective = asOf != null ? asOf : Instant.now();
                 return new FxRate(
                         1L,
@@ -123,7 +159,8 @@ class SettleReceivableUseCaseTest {
                 settlementRepositoryStub(),
                 idempotencyKeyRepositoryStub(),
                 pricingEngine,
-                fxRateProvider);
+                fxRateProvider,
+                clock);
     }
 
     @Test
@@ -136,8 +173,7 @@ class SettleReceivableUseCaseTest {
                 3,
                 ReceivableStatus.PENDING);
 
-        Instant settledAt = Instant.parse("2026-12-07T16:00:00Z");
-        SettleCommand command = new SettleCommand("idem-brl-1", receivable.getId(), "BRL", settledAt);
+        SettleCommand command = new SettleCommand("idem-brl-1", receivable.getId(), "BRL");
 
         SettlementResult result = useCase.execute(command);
 
@@ -162,14 +198,14 @@ class SettleReceivableUseCaseTest {
                 3,
                 ReceivableStatus.PENDING);
 
-        Instant settledAt = Instant.parse("2026-12-07T16:05:00Z");
-        SettleCommand command = new SettleCommand("idem-usd-1", receivable.getId(), "USD", settledAt);
+        SettleCommand command = new SettleCommand("idem-usd-1", receivable.getId(), "USD");
 
         SettlementResult result = useCase.execute(command);
 
         assertEquals("USD", result.paymentCurrency());
         assertEquals("USD", requestedFxBase);
         assertEquals("BRL", requestedFxQuote);
+        assertEquals(clock.instant(), requestedFxAsOf);
         assertEquals(new BigDecimal("5.432100"), result.fxRateUsed());
         assertEquals(new BigDecimal("92859.94"), result.presentValueBrl());
         assertEquals(new BigDecimal("17094.67"), result.settledAmount());
@@ -185,8 +221,7 @@ class SettleReceivableUseCaseTest {
                 2,
                 ReceivableStatus.PENDING);
 
-        Instant settledAt = Instant.parse("2026-12-07T16:10:00Z");
-        SettleCommand command = new SettleCommand("idem-same-1", receivable.getId(), "BRL", settledAt);
+        SettleCommand command = new SettleCommand("idem-same-1", receivable.getId(), "BRL");
 
         SettlementResult first = useCase.execute(command);
         SettlementResult second = useCase.execute(command);
@@ -194,6 +229,44 @@ class SettleReceivableUseCaseTest {
         assertEquals(first.settlementId(), second.settlementId());
         assertEquals(first.settledAmount(), second.settledAmount());
         assertEquals(1, settlementsByReceivable.size());
+    }
+
+    @Test
+    void shouldReplayOriginalSettlementWhenRetryArrivesAtLaterInstant() {
+        ReceivableJpaEntity receivable = saveReceivable(
+                15L,
+                "Empresa Zeta",
+                ReceivableType.DUPLICATA_MERCANTIL,
+                new BigDecimal("100000.00"),
+                3,
+                ReceivableStatus.PENDING);
+        SettleCommand command = new SettleCommand("idem-retry-1", receivable.getId(), "USD");
+
+        SettlementResult first = useCase.execute(command);
+        clock.advance(Duration.ofSeconds(30)); // retry de rede chega depois
+        SettlementResult retry = useCase.execute(command);
+
+        assertEquals(first.settlementId(), retry.settlementId());
+        assertEquals(first.settledAt(), retry.settledAt());
+        assertEquals(new BigDecimal("17094.67"), retry.settledAmount());
+        assertEquals(1, settlementsByReceivable.size());
+    }
+
+    @Test
+    void shouldRecordServerClockAsSettlementInstant() {
+        ReceivableJpaEntity receivable = saveReceivable(
+                16L,
+                "Empresa Eta",
+                ReceivableType.CHEQUE_PRE_DATADO,
+                new BigDecimal("25000.00"),
+                2,
+                ReceivableStatus.PENDING);
+
+        SettlementResult result = useCase.execute(
+                new SettleCommand("idem-clock-1", receivable.getId(), "BRL"));
+
+        assertEquals(Instant.parse("2026-12-07T16:00:00Z"), result.settledAt());
+        assertEquals(new BigDecimal("23337.77"), result.settledAmount());
     }
 
     @Test
@@ -206,10 +279,9 @@ class SettleReceivableUseCaseTest {
                 2,
                 ReceivableStatus.PENDING);
 
-        Instant settledAt = Instant.parse("2026-12-07T16:15:00Z");
-        useCase.execute(new SettleCommand("idem-conflict-1", receivable.getId(), "BRL", settledAt));
+        useCase.execute(new SettleCommand("idem-conflict-1", receivable.getId(), "BRL"));
 
-        SettleCommand conflicting = new SettleCommand("idem-conflict-1", receivable.getId(), "USD", settledAt);
+        SettleCommand conflicting = new SettleCommand("idem-conflict-1", receivable.getId(), "USD");
         assertThrows(IllegalStateException.class, () -> useCase.execute(conflicting));
     }
 
@@ -226,8 +298,7 @@ class SettleReceivableUseCaseTest {
         SettleCommand command = new SettleCommand(
                 "idem-already-settled",
                 receivable.getId(),
-                "BRL",
-                Instant.parse("2026-12-07T16:20:00Z"));
+                "BRL");
 
         assertThrows(IllegalStateException.class, () -> useCase.execute(command));
     }
