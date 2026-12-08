@@ -1,11 +1,11 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.application.port.out.ReceivableRepository;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
+import com.srm.credit_engine.domain.model.Receivable;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.domain.pricing.TermCalculator;
-import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
-import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -18,10 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReceivableService {
 
-    private final ReceivableJpaRepository repository;
+    private final ReceivableRepository repository;
     private final Clock clock;
 
-    public ReceivableService(ReceivableJpaRepository repository, Clock clock) {
+    public ReceivableService(ReceivableRepository repository, Clock clock) {
         this.repository = Objects.requireNonNull(repository);
         this.clock = Objects.requireNonNull(clock);
     }
@@ -42,39 +42,27 @@ public class ReceivableService {
             ReceivableStatus status,
             Instant createdAt) {
 
-        static ReceivableResult from(ReceivableJpaEntity entity) {
+        static ReceivableResult from(Receivable receivable) {
             return new ReceivableResult(
-                    entity.getId(),
-                    entity.getAssignorName(),
-                    entity.getReceivableType(),
-                    entity.getFaceValue(),
-                    entity.getDueDate(),
-                    entity.getStatus(),
-                    entity.getCreatedAt());
+                    receivable.getId(),
+                    receivable.getAssignorName(),
+                    receivable.getType(),
+                    receivable.getFaceValueBrl(),
+                    receivable.getDueDate(),
+                    receivable.getStatus(),
+                    receivable.getCreatedAt());
         }
     }
 
     @Transactional
     public ReceivableResult register(RegisterReceivableCommand command) {
         Objects.requireNonNull(command, "command is required");
-        if (command.assignorName() == null || command.assignorName().isBlank()) {
-            throw new IllegalArgumentException("assignorName is required");
-        }
-        if (command.type() == null) {
-            throw new IllegalArgumentException("type is required");
-        }
-        if (command.faceValue() == null || command.faceValue().signum() <= 0) {
-            throw new IllegalArgumentException("faceValue must be greater than zero");
-        }
+        Receivable receivable = Receivable.register(
+                command.assignorName(), command.type(), command.faceValue(), command.dueDate());
         // Mesma regra de prazo da precificação: um título vencido não pode ser cedido.
-        TermCalculator.termInMonths(Instant.now(clock), command.dueDate());
+        TermCalculator.termInMonths(Instant.now(clock), receivable.getDueDate());
 
-        ReceivableJpaEntity saved = repository.save(new ReceivableJpaEntity(
-                command.assignorName().trim(),
-                command.type(),
-                command.faceValue(),
-                command.dueDate()));
-        return ReceivableResult.from(saved);
+        return ReceivableResult.from(repository.add(receivable));
     }
 
     @Transactional(readOnly = true)

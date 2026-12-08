@@ -1,19 +1,18 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.application.port.out.ReceivableRepository;
+import com.srm.credit_engine.application.port.out.SettlementRepository;
 import com.srm.credit_engine.domain.exception.FxRateUnavailableException;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
 import com.srm.credit_engine.domain.model.FxRate;
-import com.srm.credit_engine.domain.model.ReceivableStatus;
+import com.srm.credit_engine.domain.model.Receivable;
+import com.srm.credit_engine.domain.model.Settlement;
 import com.srm.credit_engine.domain.pricing.CurrencyCode;
 import com.srm.credit_engine.domain.pricing.PricingEngine;
 import com.srm.credit_engine.domain.pricing.PricingResult;
 import com.srm.credit_engine.domain.pricing.TermCalculator;
-import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
-import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
-import com.srm.credit_engine.infrastructure.persistence.SettlementJpaEntity;
-import com.srm.credit_engine.infrastructure.persistence.SettlementJpaRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
@@ -45,8 +44,8 @@ public class SettleReceivableUseCase {
     private static final int MONEY_SCALE = 2;
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
-    private final ReceivableJpaRepository receivableRepository;
-    private final SettlementJpaRepository settlementRepository;
+    private final ReceivableRepository receivableRepository;
+    private final SettlementRepository settlementRepository;
     private final PricingEngine pricingEngine;
     private final CurrentFxRateResolver fxRateResolver;
     private final Clock clock;
@@ -55,8 +54,8 @@ public class SettleReceivableUseCase {
     private final MeterRegistry meterRegistry;
 
     public SettleReceivableUseCase(
-            ReceivableJpaRepository receivableRepository,
-            SettlementJpaRepository settlementRepository,
+            ReceivableRepository receivableRepository,
+            SettlementRepository settlementRepository,
             PricingEngine pricingEngine,
             CurrentFxRateResolver fxRateResolver,
             Clock clock,
@@ -89,12 +88,12 @@ public class SettleReceivableUseCase {
      */
     public record SettlementOutcome(SettlementResult settlement, boolean created) {
 
-        static SettlementOutcome created(SettlementJpaEntity entity) {
-            return new SettlementOutcome(SettlementResult.from(entity), true);
+        static SettlementOutcome created(Settlement settlement) {
+            return new SettlementOutcome(SettlementResult.from(settlement), true);
         }
 
-        static SettlementOutcome replayed(SettlementJpaEntity entity) {
-            return new SettlementOutcome(SettlementResult.from(entity), false);
+        static SettlementOutcome replayed(Settlement settlement) {
+            return new SettlementOutcome(SettlementResult.from(settlement), false);
         }
     }
 
@@ -185,18 +184,18 @@ public class SettleReceivableUseCase {
     private SettlementOutcome settle(
             String idempotencyKey, Long receivableId, String paymentCurrency, String requestHash) {
         // A liquidação é o próprio registro de idempotência: mesma chave devolve o resultado gravado.
-        Optional<SettlementJpaEntity> previous = settlementRepository.findByIdempotencyKey(idempotencyKey);
+        Optional<Settlement> previous = settlementRepository.findByIdempotencyKey(idempotencyKey);
         if (previous.isPresent()) {
             return replayOrReject(previous.get(), requestHash);
         }
 
-        ReceivableJpaEntity receivable = receivableRepository
+        Receivable receivable = receivableRepository
                 .findById(receivableId)
                 .orElseThrow(() -> new ReceivableNotFoundException(receivableId));
 
-        if (receivable.getStatus() == ReceivableStatus.SETTLED) {
-            throw new ReceivableAlreadySettledException(receivableId);
-        }
+        // Muda o estado só em memória, antes da precificação: recebível já liquidado é 409 mesmo
+        // quando o câmbio está indisponível. A gravação acontece em update(), mais abaixo.
+        receivable.settle();
 
         Instant settledAt = Instant.now(clock);
         int termMonths = TermCalculator.termInMonths(settledAt, receivable.getDueDate());
@@ -211,19 +210,19 @@ public class SettleReceivableUseCase {
                 : BRL_RATE;
 
         PricingResult pricing = pricingEngine.price(
-                receivable.getReceivableType(),
-                receivable.getFaceValue(),
+                receivable.getType(),
+                receivable.getFaceValueBrl(),
                 null,
                 termMonths,
                 targetCurrency,
                 fxRate != null ? fxRateUsed : null);
 
-        receivable.markAsSettled();
-        // Flush ANTES do INSERT: o UPDATE ... WHERE version = ? é o ponto de disputa. A requisição
+        // Gravado ANTES do INSERT: o UPDATE ... WHERE version = ? é o ponto de disputa. A requisição
         // perdedora espera o commit da vencedora, afeta 0 linhas e recebe OptimisticLockingFailure.
-        receivableRepository.saveAndFlush(receivable);
+        receivableRepository.update(receivable);
 
-        SettlementJpaEntity settlement = new SettlementJpaEntity(
+        Settlement settlement = new Settlement(
+                null,
                 receivable.getId(),
                 paymentCurrency,
                 termMonths,
@@ -238,12 +237,12 @@ public class SettleReceivableUseCase {
                 requestHash,
                 settledAt);
 
-        return SettlementOutcome.created(settlementRepository.save(settlement));
+        return SettlementOutcome.created(settlementRepository.add(settlement));
     }
 
     private SettlementOutcome resolveConcurrentWrite(
             RuntimeException concurrentWrite, String idempotencyKey, Long receivableId, String requestHash) {
-        Optional<SettlementJpaEntity> sameKey = settlementRepository.findByIdempotencyKey(idempotencyKey);
+        Optional<Settlement> sameKey = settlementRepository.findByIdempotencyKey(idempotencyKey);
         if (sameKey.isPresent()) {
             // Duplo clique / retry simultâneo: as duas chamadas recebem a mesma liquidação.
             return replayOrReject(sameKey.get(), requestHash);
@@ -255,9 +254,9 @@ public class SettleReceivableUseCase {
         throw concurrentWrite;
     }
 
-    private SettlementOutcome replayOrReject(SettlementJpaEntity existing, String requestHash) {
-        if (!existing.getRequestHash().equals(requestHash)) {
-            throw new IdempotencyConflictException(existing.getIdempotencyKey());
+    private SettlementOutcome replayOrReject(Settlement existing, String requestHash) {
+        if (!existing.wasRequestedWith(requestHash)) {
+            throw new IdempotencyConflictException(existing.idempotencyKey());
         }
         return SettlementOutcome.replayed(existing);
     }

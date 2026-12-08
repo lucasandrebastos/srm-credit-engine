@@ -1,7 +1,7 @@
 package com.srm.credit_engine.application;
 
 import com.srm.credit_engine.domain.model.ReceivableStatus;
-import com.srm.credit_engine.infrastructure.persistence.SettlementJpaEntity;
+import com.srm.credit_engine.domain.model.Settlement;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -21,20 +21,20 @@ public record SettlementResult(
         BigDecimal settledAmount,
         Instant settledAt) {
 
-    static SettlementResult from(SettlementJpaEntity s) {
+    static SettlementResult from(Settlement s) {
         return new SettlementResult(
-                s.getId(),
-                s.getReceivableId(),
+                s.id(),
+                s.receivableId(),
                 ReceivableStatus.SETTLED.name(),
-                s.getPaymentCurrency(),
-                s.getTermMonths(),
-                s.getBaseRate(),
-                s.getSpreadRate(),
-                s.getFxRateId(),
-                s.getFxRateUsed(),
-                s.getPresentValueBrl(),
-                s.getDiscountAmountBrl(),
-                s.getSettledAmount(),
-                s.getSettledAt());
+                s.paymentCurrency(),
+                s.termMonths(),
+                s.baseRate(),
+                s.spreadRate(),
+                s.fxRateId(),
+                s.fxRateUsed(),
+                s.presentValueBrl(),
+                s.discountAmountBrl(),
+                s.settledAmount(),
+                s.settledAt());
     }
 }

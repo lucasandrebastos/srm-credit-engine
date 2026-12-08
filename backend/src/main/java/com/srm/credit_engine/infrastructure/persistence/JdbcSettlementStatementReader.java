@@ -1,7 +1,9 @@
 package com.srm.credit_engine.infrastructure.persistence;
 
+import com.srm.credit_engine.application.port.out.SettlementStatementReader;
+import com.srm.credit_engine.application.port.out.StatementCriteria;
+import com.srm.credit_engine.application.port.out.StatementEntry;
 import com.srm.credit_engine.domain.model.ReceivableType;
-import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -16,12 +18,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * Extrato de liquidações em SQL nativo: leitura analítica (join + filtros + paginação) fica fora do
- * ORM. O WHERE só recebe os filtros informados, para o PostgreSQL planejar com os índices da V3
+ * Adaptador JDBC da porta {@link SettlementStatementReader}. Extrato em SQL nativo: leitura analítica
+ * (join + filtros + paginação) fica fora do ORM. O WHERE só recebe os filtros informados, para o PostgreSQL planejar com os índices da V3
  * (o padrão "(:x IS NULL OR ...)" leva a plano genérico). Todo valor entra como parâmetro com bind.
  */
 @Repository
-public class SettlementStatementRepository {
+class JdbcSettlementStatementReader implements SettlementStatementReader {
 
     private static final String FROM_CLAUSE = """
             FROM settlements s
@@ -36,39 +38,11 @@ public class SettlementStatementRepository {
 
     private final JdbcClient jdbc;
 
-    public SettlementStatementRepository(JdbcClient jdbc) {
+    JdbcSettlementStatementReader(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
-    /**
-     * Filtros já normalizados; null = sem filtro. O período é meio-aberto [fromInclusive, toExclusive).
-     * assignorContains é buscado sem diferenciar maiúsculas, com curingas escapados.
-     */
-    public record StatementCriteria(
-            Instant fromInclusive,
-            Instant toExclusive,
-            String assignorContains,
-            String paymentCurrency) {
-    }
-
-    public record StatementEntry(
-            Long settlementId,
-            Long receivableId,
-            String assignorName,
-            ReceivableType receivableType,
-            BigDecimal faceValue,
-            LocalDate dueDate,
-            String paymentCurrency,
-            int termMonths,
-            BigDecimal baseRate,
-            BigDecimal spreadRate,
-            BigDecimal fxRateUsed,
-            BigDecimal presentValueBrl,
-            BigDecimal discountAmountBrl,
-            BigDecimal settledAmount,
-            Instant settledAt) {
-    }
-
+    @Override
     public List<StatementEntry> find(StatementCriteria criteria, long offset, int limit) {
         Where where = Where.of(criteria);
         String sql = SELECT_COLUMNS + FROM_CLAUSE + where.sql()
@@ -77,10 +51,11 @@ public class SettlementStatementRepository {
                 .params(where.params())
                 .param("limit", limit)
                 .param("offset", offset)
-                .query(SettlementStatementRepository::toEntry)
+                .query(JdbcSettlementStatementReader::toEntry)
                 .list();
     }
 
+    @Override
     public long count(StatementCriteria criteria) {
         Where where = Where.of(criteria);
         return jdbc.sql("SELECT COUNT(*) " + FROM_CLAUSE + where.sql())

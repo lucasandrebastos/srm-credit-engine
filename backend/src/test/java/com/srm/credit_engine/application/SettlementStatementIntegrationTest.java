@@ -10,7 +10,7 @@ import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
-import com.srm.credit_engine.infrastructure.persistence.SettlementStatementRepository.StatementEntry;
+import com.srm.credit_engine.application.port.out.StatementEntry;
 import com.srm.credit_engine.support.IntegrationTestConfig;
 import com.srm.credit_engine.support.MutableClock;
 import com.srm.credit_engine.support.PostgresIntegrationTest;

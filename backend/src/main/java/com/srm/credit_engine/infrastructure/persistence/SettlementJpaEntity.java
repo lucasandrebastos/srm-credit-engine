@@ -1,5 +1,6 @@
 package com.srm.credit_engine.infrastructure.persistence;
 
+import com.srm.credit_engine.domain.model.Settlement;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -94,6 +95,41 @@ public class SettlementJpaEntity {
         this.requestHash = requestHash;
         // O instante vem do relógio do servidor no caso de uso; sem valor padrão escondido aqui.
         this.settledAt = Objects.requireNonNull(settledAt, "settledAt is required");
+    }
+
+    static SettlementJpaEntity fromNew(Settlement s) {
+        return new SettlementJpaEntity(
+                s.receivableId(),
+                s.paymentCurrency(),
+                s.termMonths(),
+                s.baseRate(),
+                s.spreadRate(),
+                s.fxRateId(),
+                s.fxRateUsed(),
+                s.presentValueBrl(),
+                s.discountAmountBrl(),
+                s.settledAmount(),
+                s.idempotencyKey(),
+                s.requestHash(),
+                s.settledAt());
+    }
+
+    Settlement toDomain() {
+        return new Settlement(
+                id,
+                receivableId,
+                paymentCurrency,
+                termMonths,
+                baseRate,
+                spreadRate,
+                fxRateId,
+                fxRateUsed,
+                presentValueBrl,
+                discountAmountBrl,
+                settledAmount,
+                idempotencyKey,
+                requestHash,
+                settledAt);
     }
 
     public Long getId() {
