@@ -206,7 +206,7 @@ sequenceDiagram
         A-->>P: 200 (replay) ou 422 se o pedido mudou
     else nova
         A->>D: recebível (com @Version)
-        A->>D: cotação vigente (só USD; > 24h → 503)
+        A->>D: cotação vigente (só USD, mais de 24h → 503)
         A->>A: precifica (prazo em meses, HALF_EVEN no final)
         A->>D: INSERT settlement (UNIQUE receivable_id e chave)
         A->>D: UPDATE receivable → SETTLED (version + 1)
