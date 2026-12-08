@@ -28,18 +28,23 @@ export type KeyGenerator = () => string
 
 const defaultKeyGenerator: KeyGenerator = () => crypto.randomUUID()
 
-export function resolveIntent(
-  current: SettlementIntent | null,
-  form: OperatorForm,
-  newKey: KeyGenerator = defaultKeyGenerator,
-): SettlementIntent {
+/** Identidade da operação: o que precisa mudar para ser "outra" liquidação. */
+export function fingerprintsOf(form: OperatorForm) {
   const receivableFingerprint = [
     form.assignorName.trim(),
     form.type,
     form.faceValue.trim(),
     form.dueDate,
   ].join('|')
-  const settlementFingerprint = `${receivableFingerprint}|${form.paymentCurrency}`
+  return { receivableFingerprint, settlementFingerprint: `${receivableFingerprint}|${form.paymentCurrency}` }
+}
+
+export function resolveIntent(
+  current: SettlementIntent | null,
+  form: OperatorForm,
+  newKey: KeyGenerator = defaultKeyGenerator,
+): SettlementIntent {
+  const { receivableFingerprint, settlementFingerprint } = fingerprintsOf(form)
 
   if (current?.receivableFingerprint !== receivableFingerprint) {
     return { receivableFingerprint, settlementFingerprint, idempotencyKey: newKey() }
