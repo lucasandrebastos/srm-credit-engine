@@ -10,11 +10,6 @@ import type {
   StatementPage,
 } from './types'
 
-/**
- * Erro de API com o corpo RFC 7807 já interpretado. `status` 0 = falha de rede (sem resposta):
- * para a liquidação isso é ambíguo (pode ter sido gravada), por isso a tela reenvia com a MESMA
- * chave de idempotência em vez de gerar outra.
- */
 export class ApiError extends Error {
   readonly status: number
   readonly problem: ProblemDetail
@@ -26,7 +21,6 @@ export class ApiError extends Error {
     this.problem = problem
   }
 
-  /** Erros de validação por campo (400), quando o backend os informa. */
   get fieldErrors(): Record<string, string> {
     return this.problem.errors ?? {}
   }
@@ -58,7 +52,6 @@ async function readProblem(response: Response): Promise<ProblemDetail> {
   try {
     return (await response.json()) as ProblemDetail
   } catch {
-    // Corpo vazio ou não-JSON (ex.: proxy fora do ar): ainda assim um erro tipado.
     return { status: response.status, title: response.statusText }
   }
 }

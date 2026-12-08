@@ -5,7 +5,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
-/** A chave de idempotência vem no header Idempotency-Key, não no corpo. */
 public record SettleRequest(
         @NotNull @Positive Long receivableId,
         @Pattern(regexp = "BRL|USD", message = "must be BRL or USD") String paymentCurrency) {

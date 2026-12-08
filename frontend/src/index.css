@@ -31,7 +31,6 @@ h1 {
   margin: 0 0 16px;
 }
 
-/* Valores monetários: algarismos de largura fixa para alinhar colunas. */
 .money {
   font-variant-numeric: tabular-nums;
 }
@@ -117,7 +116,6 @@ button:disabled {
   margin: 0;
 }
 
-/* Valor anterior enquanto o novo é calculado: visível, mas claramente desatualizado. */
 .simulation.stale {
   opacity: 0.5;
 }

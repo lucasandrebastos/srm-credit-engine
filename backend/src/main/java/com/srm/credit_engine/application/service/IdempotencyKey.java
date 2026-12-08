@@ -1,9 +1,5 @@
 package com.srm.credit_engine.application.service;
 
-/**
- * Chave de idempotência enviada pelo cliente (header Idempotency-Key), já normalizada.
- * O limite acompanha a coluna VARCHAR(128): sem ele, o valor estouraria a coluna e viraria 500.
- */
 public record IdempotencyKey(String value) {
 
     public static final int MAX_LENGTH = 128;

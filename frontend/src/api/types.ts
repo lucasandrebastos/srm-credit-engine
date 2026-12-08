@@ -1,15 +1,7 @@
-/**
- * Espelho do contrato HTTP do backend (ver /v3/api-docs).
- *
- * Valores monetários e taxas chegam como string decimal ("92859.94"). O frontend nunca converte
- * para number nem faz conta com eles: todo cálculo financeiro é do backend.
- */
 export type Decimal = string
 
-/** Data de calendário ISO (yyyy-MM-dd). */
 export type IsoDate = string
 
-/** Instante ISO-8601 em UTC. */
 export type IsoInstant = string
 
 export const RECEIVABLE_TYPES = ['DUPLICATA_MERCANTIL', 'CHEQUE_PRE_DATADO'] as const
@@ -109,7 +101,6 @@ export interface StatementPage {
   totalPages: number
 }
 
-/** Corpo de erro RFC 7807 (application/problem+json) devolvido pelo backend. */
 export interface ProblemDetail {
   type?: string
   title?: string

@@ -8,10 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/**
- * Garante que a taxa base vem da configuração (app.pricing.default-base-rate)
- * e não de um valor embutido no código.
- */
 class PricingEngineConfigurationTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()

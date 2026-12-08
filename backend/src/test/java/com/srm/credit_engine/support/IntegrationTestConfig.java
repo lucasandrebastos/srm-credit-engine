@@ -8,14 +8,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/**
- * Infra compartilhada dos testes de integração. O container é um bean: o contexto Spring (e com ele
- * um único PostgreSQL) é reaproveitado por todas as classes que usam esta configuração.
- */
 @TestConfiguration(proxyBeanMethods = false)
 public class IntegrationTestConfig {
 
-    /** 16:00 UTC = 13:00 em São Paulo; data da operação 2026-12-07. */
     public static final Instant BASE_INSTANT = Instant.parse("2026-12-07T16:00:00Z");
 
     @Bean
@@ -30,7 +25,6 @@ public class IntegrationTestConfig {
         return new MutableClock(BASE_INSTANT);
     }
 
-    /** Transparente enquanto não for armado; só os testes de concorrência usam a barreira. */
     @Bean
     @Primary
     GatedFxRateProvider gatedFxRateProvider(LocalFxRateProvider realProvider) {

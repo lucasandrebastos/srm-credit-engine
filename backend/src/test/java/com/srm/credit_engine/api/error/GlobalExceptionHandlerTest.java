@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Contrato HTTP dos erros: status semântico e corpo RFC 7807, sem vazar detalhe interno. */
 class GlobalExceptionHandlerTest {
 
     @RestController

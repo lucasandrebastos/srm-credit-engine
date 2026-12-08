@@ -20,7 +20,6 @@ const result = (presentValue: string): SimulationResult => ({
   convertedPresentValue: null,
 })
 
-/** Simulação controlada pelo teste: cada chamada fica pendente até resolve/reject. */
 function controllableSimulate() {
   const calls: {
     request: SimulationRequest
@@ -68,7 +67,6 @@ describe('latest request scheduler', () => {
     vi.advanceTimersByTime(300)
     expect(calls[0]?.signal.aborted).toBe(true)
 
-    // A resposta nova chega primeiro; a antiga chega depois e não pode sobrescrever.
     calls[1]?.resolve(result('180.00'))
     await vi.waitFor(() => expect(last()).toEqual({ status: 'success', result: result('180.00') }))
     calls[0]?.resolve(result('90.00'))

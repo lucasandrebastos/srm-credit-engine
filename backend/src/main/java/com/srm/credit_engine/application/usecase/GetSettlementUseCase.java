@@ -7,7 +7,6 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Consulta de uma liquidação registrada (liquidações são imutáveis). */
 @Service
 public class GetSettlementUseCase {
 

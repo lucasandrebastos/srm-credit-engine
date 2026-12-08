@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 
-/** Janela de tolerância da taxa vigente: limites exatos e ausência de taxa. */
 class CurrentFxRateResolverTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T16:00:00Z");

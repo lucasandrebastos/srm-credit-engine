@@ -33,10 +33,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-/**
- * Contrato HTTP de ponta a ponta (controller → use case → PostgreSQL): status semânticos,
- * Location, Problem Details e dinheiro serializado como string. Relógio fixo em 2026-12-07.
- */
 @ExtendWith(OutputCaptureExtension.class)
 class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
 
@@ -54,19 +50,14 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // webAppContextSetup não registra filtros sozinho: o RequestIdFilter entra explicitamente.
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(RequestIdFilter.class))
                 .build();
         clock.setInstant(IntegrationTestConfig.BASE_INSTANT);
-        // Banco compartilhado entre classes: esta taxa é deliberadamente mais antiga que as das outras
-        // classes, para não virar a "vigente" que elas conferem por id. Todas usam 5.4321.
         fxRateProvider.registerRate("USD", "BRL", new BigDecimal("5.4321"),
                 IntegrationTestConfig.BASE_INSTANT.minus(Duration.ofDays(30))
                         .plusMillis(FX_SEQUENCE.incrementAndGet()));
     }
-
-    // ---------- recebíveis ----------
 
     @Test
     void registerReceivableReturns201WithLocationAndMoneyAsString() throws Exception {
@@ -119,8 +110,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:not-found"));
     }
 
-    // ---------- simulação ----------
-
     @Test
     void simulationReproducesGoldenCasesC1AndC3() throws Exception {
         mvc.perform(post("/api/v1/simulations").contentType(MediaType.APPLICATION_JSON)
@@ -129,7 +118,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                                  "dueDate":"%s","paymentCurrency":"USD"}""".formatted(DUE_IN_3_MONTHS)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.termMonths").value(3))
-                // string, não número: jsonPath compararia Double com String e falharia
                 .andExpect(jsonPath("$.presentValue").value("92859.94"))
                 .andExpect(jsonPath("$.discountAmount").value("7140.06"))
                 .andExpect(jsonPath("$.convertedPresentValue").value("17094.67"));
@@ -145,8 +133,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.errors.paymentCurrency").value("must be BRL or USD"));
     }
 
-    // ---------- liquidação ----------
-
     @Test
     void settlementLifecycleFollowsIdempotencySemantics() throws Exception {
         long receivableId = createReceivable();
@@ -160,18 +146,15 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
         long settlementId = idFrom(created.getContentAsString(), "$.settlementId");
         assertThat(created.getHeader("Location")).endsWith("/api/v1/settlements/" + settlementId);
 
-        // retry com mesma chave e mesmo pedido → replay, 200, mesma liquidação
         settle(key, receivableId, "BRL")
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.settlementId").value(settlementId));
 
-        // mesma chave, outro pedido → 422
         settle(key, receivableId, "USD")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:idempotency-key-reused"));
 
-        // nova chave para recebível já liquidado → 409
         settle(UUID.randomUUID().toString(), receivableId, "BRL")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:receivable-already-settled"));
@@ -216,8 +199,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:not-found"));
     }
 
-    // ---------- extrato ----------
-
     @Test
     void statementReturnsFilteredPageWithMoneyAsString() throws Exception {
         String receivable = registerReceivable("100000.00", DUE_IN_3_MONTHS)
@@ -253,11 +234,8 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     }
 
-    // ---------- câmbio: integração e política de queda ----------
-
     @Test
     void fxRefreshRegistersTheProviderQuote() throws Exception {
-        // Relógio no passado: a taxa gravada não pode virar a "vigente" das outras classes de teste.
         clock.setInstant(IntegrationTestConfig.BASE_INSTANT.minus(Duration.ofDays(90)));
 
         mvc.perform(post("/api/v1/fx-rates/refresh"))
@@ -270,7 +248,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void staleRateBlocksUsdWithoutPartialStateWhileBrlKeepsWorking() throws Exception {
-        // Toda taxa registrada fica mais velha que a janela de tolerância dos testes.
         clock.setInstant(IntegrationTestConfig.BASE_INSTANT.plus(Duration.parse(TEST_MAX_RATE_AGE)).plus(Duration.ofDays(1)));
         String farDueDate = "2040-01-01";
         String simulation = """
@@ -296,8 +273,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.status").value("PENDING"));
     }
 
-    // ---------- observabilidade ----------
-
     @Test
     void requestIdIsReturnedAndCorrelatesTheSettlementLog(CapturedOutput output) throws Exception {
         String requestId = "trace-" + UUID.randomUUID();
@@ -315,8 +290,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .hasSize(1);
     }
 
-    // ---------- OpenAPI ----------
-
     @Test
     void openApiDocumentsEndpointsAndMoneyAsDecimalString() throws Exception {
         mvc.perform(get("/v3/api-docs"))
@@ -327,8 +300,6 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.components.schemas.SettlementResult.properties.settledAmount.type")
                         .value("string"));
     }
-
-    // ---------- helpers ----------
 
     private long createReceivable() throws Exception {
         String body = registerReceivable("100000.00", DUE_IN_3_MONTHS)

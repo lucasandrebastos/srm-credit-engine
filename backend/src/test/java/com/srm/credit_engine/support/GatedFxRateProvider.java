@@ -9,12 +9,6 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Delega ao provedor real e, quando armado, segura cada chamada de câmbio até que N threads
- * cheguem. Na liquidação em USD a consulta de câmbio fica entre a leitura do recebível e a escrita:
- * assim todas as threads leem a mesma versão antes de qualquer uma escrever, e o conflito é
- * determinístico (sem sleep, sem depender de sorte no escalonamento).
- */
 public class GatedFxRateProvider implements FxRateProvider {
 
     private static final long MAX_WAIT_SECONDS = 10;

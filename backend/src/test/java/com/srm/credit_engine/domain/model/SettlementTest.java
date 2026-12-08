@@ -16,7 +16,7 @@ class SettlementTest {
     void createRoundsHalfEvenOnlyAtTheEnd() {
         PricingResult pricing = new PricingResult(
                 new BigDecimal("1000.00"),
-                new BigDecimal("957.125"),        // empate: HALF_EVEN arredonda para o par
+                new BigDecimal("957.125"),
                 new BigDecimal("42.875"),
                 new BigDecimal("0.01"),
                 new BigDecimal("0.0150000004"),

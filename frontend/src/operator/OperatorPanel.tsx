@@ -6,7 +6,6 @@ import { describeError } from '../shared/errorMessages'
 import { useSettlement, useSimulation } from './hooks'
 import { EMPTY_FORM, type FormValues, toOperatorForm, toSimulationRequest } from './operatorForm'
 
-/** @param onSettled avisa quem exibe o extrato que há liquidação nova. */
 export function OperatorPanel({ onSettled }: { onSettled?: (settlement: Settlement) => void }) {
   const [values, setValues] = useState<FormValues>(EMPTY_FORM)
   const simulation = useSimulation(toSimulationRequest(values))

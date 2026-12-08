@@ -9,7 +9,6 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** rate é quantas unidades de quoteCurrency valem 1 baseCurrency; schema NUMERIC(19,6). */
 public record CreateFxRateRequest(
         @NotBlank @Size(min = 3, max = 3) String baseCurrency,
         @NotBlank @Size(min = 3, max = 3) String quoteCurrency,

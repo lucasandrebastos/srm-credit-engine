@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.OptimisticLockingFailureException;
 
-/** O adaptador da porta preserva o controle de versão que protege a liquidação concorrente. */
 class JpaReceivableRepositoryIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired

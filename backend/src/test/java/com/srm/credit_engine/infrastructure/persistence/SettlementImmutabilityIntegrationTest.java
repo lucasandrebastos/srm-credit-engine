@@ -17,10 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/**
- * Garantias do schema que valem mesmo fora da aplicação (SQL direto, script manual, outro serviço):
- * liquidação é append-only e o câmbio registrado é coerente com a moeda de pagamento.
- */
 class SettlementImmutabilityIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired

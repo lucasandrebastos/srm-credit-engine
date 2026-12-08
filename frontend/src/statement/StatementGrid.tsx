@@ -12,7 +12,6 @@ import {
   toStatementFilters,
 } from './statementQuery'
 
-/** @param refreshKey muda quando há liquidação nova: rebusca a página atual. */
 export function StatementGrid({ refreshKey }: { refreshKey: number }) {
   const [query, dispatch] = useReducer(statementQueryReducer, INITIAL_STATEMENT_QUERY)
   const { state, retry } = useLatestRequest<StatementFilters, StatementPage>(
@@ -21,7 +20,6 @@ export function StatementGrid({ refreshKey }: { refreshKey: number }) {
     statementDelay,
   )
 
-  // Rebusca só quando refreshKey muda de fato (idempotente sob o duplo efeito do StrictMode).
   const seenRefreshKey = useRef(refreshKey)
   useEffect(() => {
     if (seenRefreshKey.current === refreshKey) return

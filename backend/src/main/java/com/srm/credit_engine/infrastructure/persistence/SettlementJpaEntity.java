@@ -11,11 +11,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 
-/**
- * Registro imutável de uma liquidação: guarda todos os insumos e resultados do cálculo.
- * Não há setters; o banco rejeita UPDATE/DELETE (trigger da migração V2).
- * A linha também é o registro de idempotência ({@code idempotencyKey} único + {@code requestHash}).
- */
 @Entity
 @Table(name = "settlements")
 public class SettlementJpaEntity {
@@ -39,7 +34,6 @@ public class SettlementJpaEntity {
     @Column(name = "spread_rate", nullable = false, precision = 19, scale = 6, updatable = false)
     private BigDecimal spreadRate;
 
-    /** Taxa vigente usada (null em BRL). */
     @Column(name = "fx_rate_id", updatable = false)
     private Long fxRateId;
 
@@ -93,7 +87,6 @@ public class SettlementJpaEntity {
         this.settledAmount = settledAmount;
         this.idempotencyKey = idempotencyKey;
         this.requestHash = requestHash;
-        // O instante vem do relógio do servidor no caso de uso; sem valor padrão escondido aqui.
         this.settledAt = Objects.requireNonNull(settledAt, "settledAt is required");
     }
 

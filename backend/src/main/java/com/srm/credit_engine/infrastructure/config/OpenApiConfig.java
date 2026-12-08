@@ -12,7 +12,6 @@ import org.springframework.context.annotation.Configuration;
 public class OpenApiConfig {
 
     static {
-        // O contrato documentado precisa bater com o JacksonConfig: dinheiro trafega como string decimal.
         SpringDocUtils.getConfig().replaceWithSchema(BigDecimal.class,
                 new StringSchema().format("decimal").example("92859.94"));
     }

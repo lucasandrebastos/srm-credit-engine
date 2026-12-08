@@ -11,12 +11,6 @@ import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * Regra única de "qual taxa USD/BRL vale agora", usada pela simulação e pela liquidação: a mais
- * recente com vigência até o instante, desde que não mais velha que a janela de tolerância
- * (padrão 24h, como uma PTAX diária). Fora disso, USD é bloqueado com 503 em vez de liquidar com
- * uma taxa velha sem aviso.
- */
 @Component
 public class CurrentFxRateResolver {
 

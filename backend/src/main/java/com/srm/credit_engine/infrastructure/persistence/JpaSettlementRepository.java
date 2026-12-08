@@ -6,11 +6,6 @@ import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
-/**
- * Adaptador JPA da porta {@link SettlementRepository}. Com id IDENTITY o INSERT sai no próprio
- * {@code add}: violação de UNIQUE (chave ou recebível) chega ao chamador como
- * DataIntegrityViolationException, ainda dentro da transação.
- */
 @Repository
 class JpaSettlementRepository implements SettlementRepository {
 

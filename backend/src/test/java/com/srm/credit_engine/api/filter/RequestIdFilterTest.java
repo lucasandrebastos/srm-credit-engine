@@ -56,7 +56,6 @@ class RequestIdFilterTest {
                 throw new IllegalStateException("boom");
             });
         } catch (Exception expected) {
-            // a falha em si não interessa aqui
         }
 
         assertThat(MDC.get(RequestIdFilter.MDC_KEY)).isNull();

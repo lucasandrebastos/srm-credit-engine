@@ -30,7 +30,6 @@ public class PricingEngine {
         for (PricingStrategy strategy : strategyList) {
             PricingStrategy previous = this.strategies.putIfAbsent(strategy.supportedType(), strategy);
             if (previous != null) {
-                // Falha na inicialização: duas regras para o mesmo tipo tornariam o preço ambíguo.
                 throw new IllegalStateException(
                         "Duplicate pricing strategy for " + strategy.supportedType());
             }
@@ -55,8 +54,6 @@ public class PricingEngine {
 
         BigDecimal effectiveBaseRate = baseRate != null ? baseRate : defaultBaseRate;
 
-        // A regra de desconto (e a validação dos seus insumos) pertence à strategy do tipo;
-        // o engine só orquestra: deságio em BRL e conversão cambial no final.
         BigDecimal presentValueBrl = strategy.calculatePresentValueBrl(
                 faceValueBrl, effectiveBaseRate, termMonths);
 

@@ -8,6 +8,7 @@ consulta o extrato filtrado.
 |---|---|
 | [docs/SPEC.md](docs/SPEC.md) | Premissas para as ambiguidades, perguntas ao negócio, critérios de aceite |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decisões, cortes e o custo de cada um |
+| [docs/INVARIANTS.md](docs/INVARIANTS.md) | Regras de implementação que o código precisa preservar, onde vivem e o que quebra sem elas |
 | [docs/REVIEW.md](docs/REVIEW.md) | Code review reverso do endpoint do Anexo A |
 | [docs/AI_USAGE.md](docs/AI_USAGE.md) | Como a IA foi usada, onde errou e o que não foi delegado |
 

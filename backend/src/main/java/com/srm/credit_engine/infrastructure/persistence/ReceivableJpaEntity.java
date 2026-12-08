@@ -87,7 +87,6 @@ public class ReceivableJpaEntity {
                 id, assignorName, receivableType, faceValue, dueDate, status, version, createdAt);
     }
 
-    /** A regra de transição de status é do domínio ({@link Receivable#settle()}); aqui só se copia o estado. */
     void updateStatus(ReceivableStatus newStatus) {
         this.status = newStatus;
     }

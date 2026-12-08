@@ -3,7 +3,6 @@ import { DEFAULT_DEBOUNCE_MS } from '../shared/latestRequestScheduler'
 
 export const PAGE_SIZE = 20
 
-/** Filtros como estão na tela; '' = sem filtro. */
 export interface StatementFilterValues {
   from: string
   to: string
@@ -26,10 +25,6 @@ export type StatementQueryAction =
   | { type: 'page'; page: number }
   | { type: 'clear' }
 
-/**
- * Trocar qualquer filtro volta para a primeira página: a página 7 de outro resultado pode nem
- * existir, e ficar nela mostraria uma lista vazia enganosa.
- */
 export function statementQueryReducer(
   state: StatementQueryState,
   action: StatementQueryAction,
@@ -44,7 +39,6 @@ export function statementQueryReducer(
   }
 }
 
-/** Parâmetros da API: só os filtros preenchidos; cedente sem espaços nas pontas. */
 export function toStatementFilters({ filters, page }: StatementQueryState): StatementFilters {
   const assignor = filters.assignor.trim()
   return {
@@ -57,10 +51,6 @@ export function toStatementFilters({ filters, page }: StatementQueryState): Stat
   }
 }
 
-/**
- * Debounce só quando o que mudou foi o texto do cedente (digitação). Página, datas e moeda são
- * cliques: buscar na hora.
- */
 export function statementDelay(previous: StatementFilters | null, next: StatementFilters): number {
   return previous !== null && previous.assignor !== next.assignor ? DEFAULT_DEBOUNCE_MS : 0
 }

@@ -8,11 +8,6 @@ import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.module.SimpleModule;
 
-/**
- * Valores monetários saem como string ("92859.94"), não como número JSON. Um cliente JavaScript
- * converte número JSON em double e pode perder precisão. toPlainString evita notação científica
- * ("1E+2"). A entrada continua aceitando número ou string.
- */
 @Configuration
 public class JacksonConfig {
 
