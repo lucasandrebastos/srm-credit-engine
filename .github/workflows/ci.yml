@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Um push novo no mesmo PR cancela a execução anterior.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Lint (javac -Xlint, warning = erro) + testes unitários e de integração.
+      # Testcontainers usa o Docker do runner para subir o PostgreSQL real.
+      - name: Build, lint and test
+        run: ./mvnw -B -ntp verify
+
+      # Os testes de integração são pulados quando não há Docker. Na CI isso não pode
+      # passar em silêncio: teste pulado aqui é teste que não rodou.
+      - name: Fail if any test was skipped
+        run: |
+          skipped=$(grep -lE 'skipped="[1-9]' target/surefire-reports/TEST-*.xml || true)
+          if [ -n "$skipped" ]; then
+            echo "::error::Tests were skipped (Docker unavailable?): $skipped"
+            exit 1
+          fi
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports
+          retention-days: 7
