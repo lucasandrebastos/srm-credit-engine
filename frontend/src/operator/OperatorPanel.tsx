@@ -1,20 +1,16 @@
 import { type ReactNode, useState } from 'react'
 import { fingerprintsOf } from '../api/idempotency'
-import { CURRENCIES, RECEIVABLE_TYPES, type ReceivableType, type SimulationResult } from '../api/types'
-import { formatMoney, formatRate } from '../format'
+import { CURRENCIES, RECEIVABLE_TYPES, type Settlement, type SimulationResult } from '../api/types'
+import { formatDateTime, formatMoney, formatRate, RECEIVABLE_TYPE_LABELS } from '../format'
 import { describeError } from '../shared/errorMessages'
 import { useSettlement, useSimulation } from './hooks'
 import { EMPTY_FORM, type FormValues, toOperatorForm, toSimulationRequest } from './operatorForm'
 
-const TYPE_LABELS: Record<ReceivableType, string> = {
-  DUPLICATA_MERCANTIL: 'Duplicata mercantil',
-  CHEQUE_PRE_DATADO: 'Cheque pré-datado',
-}
-
-export function OperatorPanel() {
+/** @param onSettled avisa quem exibe o extrato que há liquidação nova. */
+export function OperatorPanel({ onSettled }: { onSettled?: (settlement: Settlement) => void }) {
   const [values, setValues] = useState<FormValues>(EMPTY_FORM)
   const simulation = useSimulation(toSimulationRequest(values))
-  const settlement = useSettlement()
+  const settlement = useSettlement(onSettled)
 
   const form = toOperatorForm(values)
   const alreadySettled =
@@ -59,7 +55,7 @@ export function OperatorPanel() {
           <select value={values.type} onChange={field('type')}>
             {RECEIVABLE_TYPES.map((type) => (
               <option key={type} value={type}>
-                {TYPE_LABELS[type]}
+                {RECEIVABLE_TYPE_LABELS[type]}
               </option>
             ))}
           </select>
@@ -97,7 +93,7 @@ export function OperatorPanel() {
           <strong className="money">
             {formatMoney(settlement.state.settlement.settledAmount, settlement.state.settlement.paymentCurrency)}
           </strong>{' '}
-          em {new Date(settlement.state.settlement.settledAt).toLocaleString('pt-BR')}.
+          em {formatDateTime(settlement.state.settlement.settledAt)}.
         </p>
       )}
     </section>
