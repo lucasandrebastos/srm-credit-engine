@@ -53,3 +53,27 @@ jobs:
           name: surefire-reports
           path: backend/target/surefire-reports
           retention-days: 7
+
+  frontend:
+    name: Frontend (lint + tests + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # npm ci: instala exatamente o package-lock (falha se estiver dessincronizado).
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # build = tsc (typecheck estrito) + bundle do Vite
+      - run: npm run build
