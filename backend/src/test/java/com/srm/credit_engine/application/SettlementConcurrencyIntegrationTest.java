@@ -3,7 +3,7 @@ package com.srm.credit_engine.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
-import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementResult;
+import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementOutcome;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
@@ -73,7 +73,9 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
         List<Outcome> outcomes = runConcurrently(command, command);
 
         assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.error()).isNull());
-        assertThat(outcomes.get(0).result()).isEqualTo(outcomes.get(1).result());
+        assertThat(outcomes.get(0).result().settlement()).isEqualTo(outcomes.get(1).result().settlement());
+        // um caller cria (201), o outro recebe o replay (200)
+        assertThat(outcomes).filteredOn(outcome -> outcome.result().created()).hasSize(1);
         assertSingleSettlementAndVersion(receivable);
     }
 
@@ -99,16 +101,16 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
         assertSingleSettlementAndVersion(receivable);
     }
 
-    private record Outcome(SettlementResult result, Throwable error) {
+    private record Outcome(SettlementOutcome result, Throwable error) {
     }
 
     private List<Outcome> runConcurrently(SettleCommand a, SettleCommand b) throws InterruptedException {
-        List<Future<SettlementResult>> futures = List.of(
+        List<Future<SettlementOutcome>> futures = List.of(
                 executor.submit(() -> useCase.execute(a)),
                 executor.submit(() -> useCase.execute(b)));
 
         List<Outcome> outcomes = new ArrayList<>();
-        for (Future<SettlementResult> future : futures) {
+        for (Future<SettlementOutcome> future : futures) {
             try {
                 outcomes.add(new Outcome(future.get(30, TimeUnit.SECONDS), null));
             } catch (ExecutionException e) {

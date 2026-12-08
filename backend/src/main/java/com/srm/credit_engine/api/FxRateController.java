@@ -3,6 +3,12 @@ package com.srm.credit_engine.api;
 import com.srm.credit_engine.application.FxRateService;
 import com.srm.credit_engine.application.FxRateService.FxRateCommand;
 import com.srm.credit_engine.application.FxRateService.FxRateResult;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
@@ -24,10 +30,11 @@ public class FxRateController {
         this.fxRateService = fxRateService;
     }
 
+    /** rate é quantas unidades de quoteCurrency valem 1 baseCurrency; schema NUMERIC(19,6). */
     public record CreateFxRateRequest(
-            String baseCurrency,
-            String quoteCurrency,
-            BigDecimal rate,
+            @NotBlank @Size(min = 3, max = 3) String baseCurrency,
+            @NotBlank @Size(min = 3, max = 3) String quoteCurrency,
+            @NotNull @Positive @Digits(integer = 13, fraction = 6) BigDecimal rate,
             Instant validFrom) {
 
         public FxRateCommand toCommand() {
@@ -36,7 +43,7 @@ public class FxRateController {
     }
 
     @PostMapping
-    public ResponseEntity<FxRateResult> create(@RequestBody CreateFxRateRequest request) {
+    public ResponseEntity<FxRateResult> create(@Valid @RequestBody CreateFxRateRequest request) {
         FxRateResult created = fxRateService.register(request.toCommand());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }

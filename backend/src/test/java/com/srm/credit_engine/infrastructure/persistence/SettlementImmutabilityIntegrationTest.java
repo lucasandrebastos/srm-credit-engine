@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.srm.credit_engine.application.SettleReceivableUseCase;
 import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
-import com.srm.credit_engine.application.SettleReceivableUseCase.SettlementResult;
+import com.srm.credit_engine.application.SettlementResult;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.support.PostgresIntegrationTest;
 import java.math.BigDecimal;
@@ -40,7 +40,7 @@ class SettlementImmutabilityIntegrationTest extends PostgresIntegrationTest {
                 new BigDecimal("100000.00"),
                 LocalDate.parse("2027-03-07")));
         settlement = settleUseCase.execute(
-                new SettleCommand(UUID.randomUUID().toString(), receivable.getId(), "BRL"));
+                new SettleCommand(UUID.randomUUID().toString(), receivable.getId(), "BRL")).settlement();
     }
 
     @Test

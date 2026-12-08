@@ -37,6 +37,7 @@ public class SettleReceivableUseCase {
     private static final BigDecimal BRL_RATE = BigDecimal.ONE.setScale(6, RoundingMode.HALF_EVEN);
     private static final int RATE_SCALE = 6;
     private static final int MONEY_SCALE = 2;
+    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
     private final ReceivableJpaRepository receivableRepository;
     private final SettlementJpaRepository settlementRepository;
@@ -73,20 +74,19 @@ public class SettleReceivableUseCase {
             String paymentCurrency) {
     }
 
-    public record SettlementResult(
-            Long settlementId,
-            Long receivableId,
-            String status,
-            String paymentCurrency,
-            int termMonths,
-            BigDecimal baseRate,
-            BigDecimal spreadRate,
-            Long fxRateId,
-            BigDecimal fxRateUsed,
-            BigDecimal presentValueBrl,
-            BigDecimal discountAmountBrl,
-            BigDecimal settledAmount,
-            Instant settledAt) {
+    /**
+     * {@code created} distingue a liquidação gravada agora (HTTP 201) do replay de uma requisição
+     * já processada com a mesma chave (HTTP 200).
+     */
+    public record SettlementOutcome(SettlementResult settlement, boolean created) {
+
+        static SettlementOutcome created(SettlementJpaEntity entity) {
+            return new SettlementOutcome(SettlementResult.from(entity), true);
+        }
+
+        static SettlementOutcome replayed(SettlementJpaEntity entity) {
+            return new SettlementOutcome(SettlementResult.from(entity), false);
+        }
     }
 
     /**
@@ -94,7 +94,7 @@ public class SettleReceivableUseCase {
      * (optimistic locking) ou pela mesma chave (UNIQUE), esta transação é desfeita e o resultado é
      * decidido relendo o banco numa transação nova: replay, conflito de chave ou recebível já liquidado.
      */
-    public SettlementResult execute(SettleCommand command) {
+    public SettlementOutcome execute(SettleCommand command) {
         Objects.requireNonNull(command, "command is required");
 
         String idempotencyKey = normalizeKey(command.idempotencyKey());
@@ -116,7 +116,7 @@ public class SettleReceivableUseCase {
         }
     }
 
-    private SettlementResult settle(
+    private SettlementOutcome settle(
             String idempotencyKey, Long receivableId, String paymentCurrency, String requestHash) {
         // A liquidação é o próprio registro de idempotência: mesma chave devolve o resultado gravado.
         Optional<SettlementJpaEntity> previous = settlementRepository.findByIdempotencyKey(idempotencyKey);
@@ -172,10 +172,10 @@ public class SettleReceivableUseCase {
                 requestHash,
                 settledAt);
 
-        return toResult(settlementRepository.save(settlement));
+        return SettlementOutcome.created(settlementRepository.save(settlement));
     }
 
-    private SettlementResult resolveConcurrentWrite(
+    private SettlementOutcome resolveConcurrentWrite(
             RuntimeException concurrentWrite, String idempotencyKey, Long receivableId, String requestHash) {
         Optional<SettlementJpaEntity> sameKey = settlementRepository.findByIdempotencyKey(idempotencyKey);
         if (sameKey.isPresent()) {
@@ -189,11 +189,11 @@ public class SettleReceivableUseCase {
         throw concurrentWrite;
     }
 
-    private SettlementResult replayOrReject(SettlementJpaEntity existing, String requestHash) {
+    private SettlementOutcome replayOrReject(SettlementJpaEntity existing, String requestHash) {
         if (!existing.getRequestHash().equals(requestHash)) {
             throw new IdempotencyConflictException(existing.getIdempotencyKey());
         }
-        return toResult(existing);
+        return SettlementOutcome.replayed(existing);
     }
 
     private FxRate resolveFxRate(Instant asOf) {
@@ -208,7 +208,13 @@ public class SettleReceivableUseCase {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("idempotencyKey is required");
         }
-        return key.trim();
+        String trimmed = key.trim();
+        if (trimmed.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            // Sem esta checagem o valor estouraria a coluna VARCHAR(128) e viraria 500.
+            throw new IllegalArgumentException(
+                    "idempotencyKey must have at most " + MAX_IDEMPOTENCY_KEY_LENGTH + " characters");
+        }
+        return trimmed;
     }
 
     private String normalizeCurrency(String currency) {
@@ -233,20 +239,4 @@ public class SettleReceivableUseCase {
         }
     }
 
-    private SettlementResult toResult(SettlementJpaEntity s) {
-        return new SettlementResult(
-                s.getId(),
-                s.getReceivableId(),
-                ReceivableStatus.SETTLED.name(),
-                s.getPaymentCurrency(),
-                s.getTermMonths(),
-                s.getBaseRate(),
-                s.getSpreadRate(),
-                s.getFxRateId(),
-                s.getFxRateUsed(),
-                s.getPresentValueBrl(),
-                s.getDiscountAmountBrl(),
-                s.getSettledAmount(),
-                s.getSettledAt());
-    }
 }
