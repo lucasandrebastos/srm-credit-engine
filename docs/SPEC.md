@@ -19,8 +19,9 @@
    - **Momento do arredondamento:** Nenhuma etapa intermediária da exponenciação ou divisão é arredondada para 2 casas. O arredondamento ocorre **apenas no resultado final** usando `RoundingMode.HALF_EVEN` (Banker's Rounding), escala `2`.
    - **Cross-currency (BRL → USD):** Primeiro calcula-se e arredonda-se o Valor Presente em BRL para 2 casas (`HALF_EVEN`), e em seguida divide-se esse valor já arredondado pela taxa de câmbio (`BRL/USD`), aplicando `HALF_EVEN` (escala `2`) no valor final em USD (conforme golden case C3).
 4. **Taxa de câmbio vigente na liquidação:**
-   - Utiliza-se a **taxa de câmbio ativa mais recente** (`effective_at <= now()`) armazenada no `Currency Engine` no momento exato em que a transação de liquidação é iniciada.
-   - A taxa utilizada (`fx_rate_used`) e seu identificador/timestamp de vigência são gravados no registro imutável da liquidação para auditoria completa.
+   - Utiliza-se a **cotação gravada mais recente já vigente** (`valid_from <= instante da liquidação`) no `Currency Engine`. A liquidação **nunca chama o provedor externo**: só lê o que está gravado.
+   - A cotação precisa ter **no máximo 24h** (`app.fx.max-rate-age`, aproximando a PTAX diária). Sem cotação nesse intervalo, liquidação e simulação em USD retornam `503`; BRL não é afetado (resposta à pergunta 5).
+   - A taxa usada (`fx_rate_used`) e a referência à cotação (`fx_rate_id`, FK para `fx_rates`) são gravadas no registro imutável da liquidação. Em BRL, `fx_rate_used = 1` e não há referência.
 5. **Escopo de liquidação e semântica de Idempotência:**
    - Cada recebível é liquidado **integralmente** uma única vez (`PENDING` → `SETTLED`). Liquidações parciais estão fora do escopo do MVP.
    - O endpoint `POST /api/v1/settlements` exige o header `Idempotency-Key` (UUID/string única por intenção de operação).
@@ -28,6 +29,8 @@
    - **Mesma `Idempotency-Key` + payload divergente:** rejeita com `422 Unprocessable Content`, como recomenda o draft IETF do header `Idempotency-Key`. O `409` fica reservado a conflito de estado do recurso.
    - **Requisições simultâneas com a mesma chave** (duplo clique): apenas uma grava; a outra recebe a mesma liquidação (replay).
    - **Recebível já `SETTLED` com nova `Idempotency-Key`:** rejeita com `409 Conflict` (protegido por `status` + `@Version` / Optimistic Locking).
+6. **Moeda do recebível:**
+   - O valor de face é sempre em **BRL**; a moeda informada é apenas a **de pagamento**. USD é obtido convertendo o valor presente em BRL (premissa 3).
 
 ## 2. Perguntas ao Negócio (Cenário Real)
 
@@ -36,11 +39,12 @@
 3. Há incidência de IOF, taxa de estruturação ou tarifa fixa por borderô/lote além do deságio percentual?
 4. Um cedente pode ter limite de crédito/concentração no FIDC que bloqueie a liquidação caso o valor exceda o teto do regulamento?
 5. Em caso de falha na integração com o provedor externo de câmbio, a mesa prefere fallback para a última cotação válida dentro de uma janela de tolerância (ex.: 15 min) ou bloqueio imediato da liquidação?
+   - **Decidido no MVP:** a liquidação usa a última cotação gravada se ela tiver até 24h; depois disso, USD fica bloqueado (`503`) até uma nova cotação. A janela é configurável, então a resposta real da mesa vira só um ajuste de parâmetro (premissa 4).
 
 ## 3. Critérios de Aceite
 
 - **Corretude matemática:** 100% dos Golden Cases (C1, C2 e C3) reproduzidos ao centavo em testes automatizados.
 - **Integridade e Concorrência:** Nenhuma liquidação duplicada sob requisições repetidas (`Idempotency-Key`) ou concorrentes simultâneas sobre o mesmo recebível (`Optimistic Locking`).
 - **Imutabilidade:** Nenhum endpoint de `PUT`, `PATCH` ou `DELETE` existe para `settlements`; registros de liquidação são append-only.
-- **Usabilidade:** Operador consegue simular em tempo real (< 300ms percebidos), liquidar um recebível e filtrar o extrato por período, cedente e moeda sem erro silencioso.
-- **Segurança e Validação:** Entradas inválidas (valores `<= 0`, prazo `<= 0`, moeda não suportada, header `Idempotency-Key` ausente) retornam `400 Bad Request` padronizado (RFC 7807 Problem Details).
+- **Usabilidade:** Operador vê a simulação atualizar enquanto digita (requisição 300 ms após a última tecla; resposta desatualizada é descartada), liquida um recebível sem risco de duplicar em duplo clique ou retry e filtra o extrato por período, cedente e moeda sem erro silencioso.
+- **Segurança e Validação:** Entradas inválidas (valores `<= 0`, vencimento igual ou anterior à data da operação, moeda não suportada, header `Idempotency-Key` ausente) retornam `400 Bad Request` padronizado (RFC 7807 Problem Details). Erros de negócio têm status próprio: `404`, `409`, `422`, `503`; nenhum vira `500` nem `200`.
