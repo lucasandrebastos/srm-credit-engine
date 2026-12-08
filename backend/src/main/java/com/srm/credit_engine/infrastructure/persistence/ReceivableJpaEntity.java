@@ -1,6 +1,6 @@
 package com.srm.credit_engine.infrastructure.persistence;
 
-import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
+import com.srm.credit_engine.domain.model.Receivable;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import jakarta.persistence.Column;
@@ -74,11 +74,22 @@ public class ReceivableJpaEntity {
         }
     }
 
-    public void markAsSettled() {
-        if (this.status == ReceivableStatus.SETTLED) {
-            throw new ReceivableAlreadySettledException(this.id);
-        }
-        this.status = ReceivableStatus.SETTLED;
+    static ReceivableJpaEntity fromNew(Receivable receivable) {
+        return new ReceivableJpaEntity(
+                receivable.getAssignorName(),
+                receivable.getType(),
+                receivable.getFaceValueBrl(),
+                receivable.getDueDate());
+    }
+
+    Receivable toDomain() {
+        return Receivable.restore(
+                id, assignorName, receivableType, faceValue, dueDate, status, version, createdAt);
+    }
+
+    /** A regra de transição de status é do domínio ({@link Receivable#settle()}); aqui só se copia o estado. */
+    void updateStatus(ReceivableStatus newStatus) {
+        this.status = newStatus;
     }
 
     public Long getId() {

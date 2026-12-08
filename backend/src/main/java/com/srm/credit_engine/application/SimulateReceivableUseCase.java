@@ -1,7 +1,6 @@
 package com.srm.credit_engine.application;
 
 import com.srm.credit_engine.domain.model.FxRate;
-import com.srm.credit_engine.domain.model.Receivable;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.domain.pricing.CurrencyCode;
 import com.srm.credit_engine.domain.pricing.PricingEngine;
@@ -56,12 +55,6 @@ public class SimulateReceivableUseCase {
         Instant now = Instant.now(clock);
         int termMonths = TermCalculator.termInMonths(now, command.dueDate());
 
-        Receivable receivable = new Receivable(
-                null,
-                command.faceValue(),
-                command.type(),
-                termMonths);
-
         CurrencyCode targetCurrency = (command.paymentCurrency() == null || command.paymentCurrency().isBlank())
                 ? CurrencyCode.BRL
                 : CurrencyCode.valueOf(command.paymentCurrency().trim().toUpperCase());
@@ -72,16 +65,17 @@ public class SimulateReceivableUseCase {
             fxRateBrlPerUsd = fxRate.getRate();
         }
 
+        // Valor de face e prazo são validados pela strategy do tipo, a mesma regra da liquidação.
         PricingResult pricing = pricingEngine.price(
-                receivable.getType(),
-                receivable.getFaceValueBrl(),
+                command.type(),
+                command.faceValue(),
                 null,
-                receivable.getTermMonths(),
+                termMonths,
                 targetCurrency,
                 fxRateBrlPerUsd);
 
         return new SimulationResult(
-                receivable.getTermMonths(),
+                termMonths,
                 pricing.faceValueBrl(),
                 pricing.spreadRate(),
                 pricing.presentValueBrl(),

@@ -1,10 +1,10 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.application.port.out.SettlementRepository;
+import com.srm.credit_engine.application.port.out.SettlementStatementReader;
+import com.srm.credit_engine.application.port.out.StatementCriteria;
+import com.srm.credit_engine.application.port.out.StatementEntry;
 import com.srm.credit_engine.domain.pricing.TermCalculator;
-import com.srm.credit_engine.infrastructure.persistence.SettlementJpaRepository;
-import com.srm.credit_engine.infrastructure.persistence.SettlementStatementRepository;
-import com.srm.credit_engine.infrastructure.persistence.SettlementStatementRepository.StatementCriteria;
-import com.srm.credit_engine.infrastructure.persistence.SettlementStatementRepository.StatementEntry;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,13 +22,13 @@ public class SettlementQueryService {
     public static final int MAX_PAGE_SIZE = 100;
     private static final Set<String> CURRENCIES = Set.of("BRL", "USD");
 
-    private final SettlementJpaRepository repository;
-    private final SettlementStatementRepository statementRepository;
+    private final SettlementRepository repository;
+    private final SettlementStatementReader statementReader;
 
     public SettlementQueryService(
-            SettlementJpaRepository repository, SettlementStatementRepository statementRepository) {
+            SettlementRepository repository, SettlementStatementReader statementReader) {
         this.repository = Objects.requireNonNull(repository);
-        this.statementRepository = Objects.requireNonNull(statementRepository);
+        this.statementReader = Objects.requireNonNull(statementReader);
     }
 
     /**
@@ -81,10 +81,10 @@ public class SettlementQueryService {
 
         // Em READ COMMITTED, count e página são snapshots distintos. Como liquidações são append-only,
         // a única divergência possível é uma liquidação nova entre as duas leituras: aceitável num extrato.
-        long total = statementRepository.count(criteria);
+        long total = statementReader.count(criteria);
         List<StatementEntry> content = total == 0
                 ? List.of()
-                : statementRepository.find(criteria, (long) query.page() * query.size(), query.size());
+                : statementReader.find(criteria, (long) query.page() * query.size(), query.size());
         int totalPages = (int) ((total + query.size() - 1) / query.size());
         return new StatementPage(content, query.page(), query.size(), total, totalPages);
     }
