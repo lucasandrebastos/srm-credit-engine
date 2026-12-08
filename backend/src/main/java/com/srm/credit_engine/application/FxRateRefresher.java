@@ -5,6 +5,7 @@ import com.srm.credit_engine.domain.fx.FxQuoteClient;
 import com.srm.credit_engine.domain.fx.FxQuoteClient.FxQuote;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -45,6 +46,7 @@ public class FxRateRefresher {
     private final Duration timeout;
     private final int maxAttempts;
     private final Duration backoff;
+    private final MeterRegistry meterRegistry;
     // Thread virtual por chamada: future.cancel(true) interrompe a chamada que estourou o timeout
     // sem prender threads de plataforma de um pool compartilhado.
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -55,10 +57,12 @@ public class FxRateRefresher {
             Clock clock,
             @Value("${app.fx.provider.timeout}") Duration timeout,
             @Value("${app.fx.provider.max-attempts}") int maxAttempts,
-            @Value("${app.fx.provider.backoff}") Duration backoff) {
+            @Value("${app.fx.provider.backoff}") Duration backoff,
+            MeterRegistry meterRegistry) {
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("max-attempts must be at least 1");
         }
+        this.meterRegistry = Objects.requireNonNull(meterRegistry);
         this.quoteClient = Objects.requireNonNull(quoteClient);
         this.rateProvider = Objects.requireNonNull(rateProvider);
         this.clock = Objects.requireNonNull(clock);
@@ -68,13 +72,30 @@ public class FxRateRefresher {
     }
 
     public FxRate refreshUsdBrl() {
-        FxQuote quote = fetchWithRetry();
-        if (quote == null || quote.rate() == null || quote.rate().compareTo(BigDecimal.ZERO) <= 0) {
-            // Resposta inválida não é falha transitória: não adianta repetir.
-            throw new FxProviderUnavailableException("FX provider returned an invalid quote", null);
+        String result = "failure";
+        try {
+            FxQuote quote = fetchWithRetry();
+            if (quote == null || quote.rate() == null || quote.rate().compareTo(BigDecimal.ZERO) <= 0) {
+                // Resposta inválida não é falha transitória: não adianta repetir.
+                throw new FxProviderUnavailableException("FX provider returned an invalid quote", null);
+            }
+            Instant validFrom = quote.quotedAt() != null ? quote.quotedAt() : clock.instant();
+            FxRate saved = rateProvider.registerRate(BASE, QUOTE, quote.rate(), validFrom);
+            result = "success";
+            log.atInfo().setMessage("FX rate refreshed")
+                    .addKeyValue("fxRateId", saved.getId())
+                    .addKeyValue("rate", saved.getRate().toPlainString())
+                    .addKeyValue("validFrom", saved.getValidFrom())
+                    .log();
+            return saved;
+        } finally {
+            // Alerta operacional: refresh falhando = USD bloqueia quando a taxa vigente passar da janela.
+            meterRegistry.counter("credit.fx.refresh", "result", result).increment();
         }
-        Instant validFrom = quote.quotedAt() != null ? quote.quotedAt() : clock.instant();
-        return rateProvider.registerRate(BASE, QUOTE, quote.rate(), validFrom);
+    }
+
+    private void countAttempt(String result) {
+        meterRegistry.counter("credit.fx.quote.attempts", "result", result).increment();
     }
 
     private FxQuote fetchWithRetry() {
@@ -82,12 +103,16 @@ public class FxRateRefresher {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             Future<FxQuote> call = executor.submit(() -> quoteClient.fetchQuote(BASE, QUOTE));
             try {
-                return call.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+                FxQuote quote = call.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+                countAttempt("success");
+                return quote;
             } catch (TimeoutException e) {
                 call.cancel(true);
+                countAttempt("timeout");
                 lastFailure = e;
                 log.warn("FX quote attempt {}/{} timed out after {}", attempt, maxAttempts, timeout);
             } catch (ExecutionException e) {
+                countAttempt("error");
                 lastFailure = e.getCause() instanceof Exception cause ? cause : e;
                 log.warn("FX quote attempt {}/{} failed: {}", attempt, maxAttempts, lastFailure.toString());
             } catch (InterruptedException e) {

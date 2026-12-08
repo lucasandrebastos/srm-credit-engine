@@ -34,6 +34,12 @@ app:
       latency: PT0.05S
       available: true
 
+logging:
+  structured:
+    # JSON (Elastic Common Schema) no console: campos pesquisáveis, MDC (requestId) e key-values incluídos.
+    format:
+      console: ecs
+
 management:
   endpoints:
     web:

@@ -1,5 +1,6 @@
 package com.srm.credit_engine.application;
 
+import com.srm.credit_engine.domain.exception.FxRateUnavailableException;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
@@ -13,6 +14,8 @@ import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.ReceivableJpaRepository;
 import com.srm.credit_engine.infrastructure.persistence.SettlementJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.SettlementJpaRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +27,8 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -32,6 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SettleReceivableUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(SettleReceivableUseCase.class);
 
     private static final BigDecimal BRL_RATE = BigDecimal.ONE.setScale(6, RoundingMode.HALF_EVEN);
     private static final int RATE_SCALE = 6;
@@ -45,6 +52,7 @@ public class SettleReceivableUseCase {
     private final Clock clock;
     private final TransactionTemplate writeTransaction;
     private final TransactionTemplate readTransaction;
+    private final MeterRegistry meterRegistry;
 
     public SettleReceivableUseCase(
             ReceivableJpaRepository receivableRepository,
@@ -52,7 +60,9 @@ public class SettleReceivableUseCase {
             PricingEngine pricingEngine,
             CurrentFxRateResolver fxRateResolver,
             Clock clock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry) {
+        this.meterRegistry = Objects.requireNonNull(meterRegistry);
         this.receivableRepository = Objects.requireNonNull(receivableRepository);
         this.settlementRepository = Objects.requireNonNull(settlementRepository);
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
@@ -95,7 +105,64 @@ public class SettleReceivableUseCase {
      */
     public SettlementOutcome execute(SettleCommand command) {
         Objects.requireNonNull(command, "command is required");
+        Timer.Sample sample = Timer.start(meterRegistry);
+        String outcome = "error";
+        try {
+            SettlementOutcome result = settleOnce(command);
+            outcome = result.created() ? "created" : "replayed";
+            logOutcome(result);
+            return result;
+        } catch (ReceivableAlreadySettledException e) {
+            outcome = "already_settled";
+            log.atWarn().setMessage("Settlement rejected: receivable already settled")
+                    .addKeyValue("receivableId", command.receivableId()).log();
+            throw e;
+        } catch (IdempotencyConflictException e) {
+            outcome = "key_reused";
+            log.atWarn().setMessage("Settlement rejected: idempotency key reused with another request")
+                    .addKeyValue("receivableId", command.receivableId())
+                    .addKeyValue("idempotencyKey", command.idempotencyKey()).log();
+            throw e;
+        } catch (FxRateUnavailableException e) {
+            outcome = "fx_unavailable";
+            log.atWarn().setMessage("Settlement blocked: {}").addArgument(e.getMessage())
+                    .addKeyValue("receivableId", command.receivableId()).log();
+            throw e;
+        } catch (IllegalArgumentException | ReceivableNotFoundException e) {
+            outcome = "rejected";
+            throw e;
+        } finally {
+            // Um único timer: count por outcome = volume de negócio; percentis = latência.
+            sample.stop(Timer.builder("credit.settlement")
+                    .description("Settlement requests by outcome and payment currency")
+                    .tag("outcome", outcome)
+                    .tag("currency", currencyTag(command.paymentCurrency()))
+                    .register(meterRegistry));
+        }
+    }
 
+    private void logOutcome(SettlementOutcome outcome) {
+        SettlementResult s = outcome.settlement();
+        log.atInfo()
+                .setMessage(outcome.created() ? "Settlement created" : "Settlement replayed")
+                .addKeyValue("settlementId", s.settlementId())
+                .addKeyValue("receivableId", s.receivableId())
+                .addKeyValue("paymentCurrency", s.paymentCurrency())
+                .addKeyValue("settledAmount", s.settledAmount().toPlainString())
+                .addKeyValue("fxRateId", s.fxRateId())
+                .log();
+    }
+
+    /** Tag com conjunto fechado de valores: entrada livre do cliente não pode criar séries novas. */
+    private static String currencyTag(String rawCurrency) {
+        if (rawCurrency == null || rawCurrency.isBlank()) {
+            return "BRL";
+        }
+        String normalized = rawCurrency.trim().toUpperCase(Locale.ROOT);
+        return normalized.equals("BRL") || normalized.equals("USD") ? normalized : "other";
+    }
+
+    private SettlementOutcome settleOnce(SettleCommand command) {
         String idempotencyKey = normalizeKey(command.idempotencyKey());
         Long receivableId = Objects.requireNonNull(command.receivableId(), "receivableId is required");
         if (receivableId <= 0) {

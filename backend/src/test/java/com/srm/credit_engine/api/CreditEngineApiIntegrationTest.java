@@ -21,6 +21,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -33,6 +36,7 @@ import org.springframework.web.context.WebApplicationContext;
  * Contrato HTTP de ponta a ponta (controller → use case → PostgreSQL): status semânticos,
  * Location, Problem Details e dinheiro serializado como string. Relógio fixo em 2026-12-07.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
 
     private static final String DUE_IN_3_MONTHS = "2027-03-07";
@@ -49,7 +53,10 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // webAppContextSetup não registra filtros sozinho: o RequestIdFilter entra explicitamente.
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(RequestIdFilter.class))
+                .build();
         clock.setInstant(IntegrationTestConfig.BASE_INSTANT);
         // Banco compartilhado entre classes: esta taxa é deliberadamente mais antiga que as das outras
         // classes, para não virar a "vigente" que elas conferem por id. Todas usam 5.4321.
@@ -286,6 +293,25 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.type").value("urn:srm:problem:fx-rate-unavailable"));
         mvc.perform(get("/api/v1/receivables/{id}", receivableId))
                 .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    // ---------- observabilidade ----------
+
+    @Test
+    void requestIdIsReturnedAndCorrelatesTheSettlementLog(CapturedOutput output) throws Exception {
+        String requestId = "trace-" + UUID.randomUUID();
+        mvc.perform(post("/api/v1/settlements").contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header(RequestIdFilter.HEADER, requestId)
+                        .content(settleJson(createReceivable(), "BRL")))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(RequestIdFilter.HEADER, requestId));
+
+        assertThat(output.getOut().lines()
+                .filter(line -> line.contains("Settlement created"))
+                .filter(line -> line.contains("\"requestId\":\"" + requestId + "\"")))
+                .as("the settlement log line must carry the request id from the MDC")
+                .hasSize(1);
     }
 
     // ---------- OpenAPI ----------

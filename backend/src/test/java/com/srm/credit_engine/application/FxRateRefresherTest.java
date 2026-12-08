@@ -7,6 +7,7 @@ import com.srm.credit_engine.domain.exception.FxProviderUnavailableException;
 import com.srm.credit_engine.domain.fx.FxQuoteClient;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -35,13 +36,15 @@ class FxRateRefresherTest {
     private ScriptedQuoteClient client;
     private RecordingRateProvider provider;
     private FxRateRefresher refresher;
+    private SimpleMeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         client = new ScriptedQuoteClient();
         provider = new RecordingRateProvider();
         refresher = new FxRateRefresher(client, provider, Clock.fixed(NOW, ZoneOffset.UTC),
-                TIMEOUT, MAX_ATTEMPTS, Duration.ofMillis(1));
+                TIMEOUT, MAX_ATTEMPTS, Duration.ofMillis(1), meterRegistry);
     }
 
     @AfterEach
@@ -85,6 +88,9 @@ class FxRateRefresherTest {
         assertThat(slowCallInterrupted.await(1, TimeUnit.SECONDS))
                 .as("the timed-out call must be cancelled, not left running")
                 .isTrue();
+        assertThat(count("credit.fx.quote.attempts", "timeout")).isEqualTo(1);
+        assertThat(count("credit.fx.quote.attempts", "success")).isEqualTo(1);
+        assertThat(count("credit.fx.refresh", "success")).isEqualTo(1);
     }
 
     @Test
@@ -113,6 +119,14 @@ class FxRateRefresherTest {
                 .hasCauseInstanceOf(IllegalStateException.class);
         assertThat(client.calls()).isEqualTo(MAX_ATTEMPTS);
         assertThat(provider.registrations).isEmpty();
+        assertThat(count("credit.fx.quote.attempts", "error")).isEqualTo(MAX_ATTEMPTS);
+        assertThat(count("credit.fx.refresh", "failure")).isEqualTo(1);
+        assertThat(count("credit.fx.refresh", "success")).isZero();
+    }
+
+    private double count(String meter, String result) {
+        var counter = meterRegistry.find(meter).tag("result", result).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test
