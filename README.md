@@ -206,26 +206,47 @@ Novo tipo de recebível = uma classe `PricingStrategy` registrada; a fórmula
 sequenceDiagram
     autonumber
     participant P as Painel
-    participant A as API (SettleReceivableUseCase)
+    participant C as SettlementController
+    participant U as SettleReceivableUseCase
+    participant M as Domínio
+    participant R as Portas de saída
     participant D as PostgreSQL
 
-    P->>A: POST /settlements + Idempotency-Key
-    Note over A,D: transação de escrita
-    A->>D: liquidação com esta chave?
-    alt já existe
-        D-->>A: liquidação gravada
-        A-->>P: 200 (replay) ou 422 se o pedido mudou
-    else nova
-        A->>D: recebível (com @Version)
-        A->>D: cotação vigente (só USD, mais de 24h → 503)
-        A->>A: precifica (prazo em meses, HALF_EVEN no final)
-        A->>D: INSERT settlement (UNIQUE receivable_id e chave)
-        A->>D: UPDATE receivable → SETTLED (version + 1)
-        D-->>A: COMMIT
-        A-->>P: 201 Created + Location
+    P->>C: POST /settlements + Idempotency-Key
+    C->>U: execute(SettleCommand)
+    U->>U: valida chave, moeda e hash do pedido (inválido → 400)
+    Note over U,D: transação de escrita
+    U->>R: SettlementRepository.findByIdempotencyKey
+    R->>D: SELECT settlement
+    alt chave já usada
+        R-->>U: liquidação gravada
+        U-->>C: replay se o pedido é o mesmo, senão IdempotencyConflict
+        C-->>P: 200 (replay) ou 422
+    else chave nova
+        U->>R: ReceivableRepository.findById
+        R->>D: SELECT receivable (com version)
+        U->>M: Receivable.settle() (já liquidado → 409)
+        U->>R: cotação USD/BRL vigente, só em USD (mais de 24h → 503)
+        U->>M: PricingEngine.price (prazo em meses)
+        U->>R: ReceivableRepository.update
+        R->>D: UPDATE receivable SET status = SETTLED WHERE version = ?
+        U->>M: Settlement.create (HALF_EVEN só no final)
+        U->>R: SettlementRepository.add
+        R->>D: INSERT settlement (UNIQUE receivable_id e chave)
+        D-->>U: COMMIT
+        U-->>C: SettlementOutcome (created)
+        C-->>P: 201 Created + Location
     end
-    Note over A,D: corrida perdida (version ou UNIQUE):<br/>rollback e releitura em nova transação →<br/>200 replay, 422 ou 409
+    Note over U,D: corrida perdida (version ou UNIQUE): rollback e releitura<br/>em nova transação → 200 replay, 422 ou 409
 ```
+
+O caso de uso só conversa com o domínio e com as portas de `application/port/out`. Quem fala SQL são
+os adaptadores de `infrastructure/persistence` (JPA para recebíveis e liquidações, JDBC para o
+extrato), que implementam essas portas.
+
+O `UPDATE` do recebível vem antes do `INSERT` da liquidação de propósito: ele é o ponto de disputa.
+Com duas liquidações simultâneas do mesmo recebível, a segunda espera o commit da primeira no lock da
+linha, afeta 0 linhas (a `version` mudou) e recebe `OptimisticLockingFailure`, sem chegar a gravar nada.
 
 ### Modelo de dados
 
