@@ -1,6 +1,5 @@
 package com.srm.credit_engine.application;
 
-import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.domain.model.Receivable;
 import com.srm.credit_engine.domain.model.ReceivableType;
@@ -19,12 +18,12 @@ import org.springframework.stereotype.Service;
 public class SimulateReceivableUseCase {
 
     private final PricingEngine pricingEngine;
-    private final FxRateProvider fxRateProvider;
+    private final CurrentFxRateResolver fxRateResolver;
     private final Clock clock;
 
-    public SimulateReceivableUseCase(PricingEngine pricingEngine, FxRateProvider fxRateProvider, Clock clock) {
+    public SimulateReceivableUseCase(PricingEngine pricingEngine, CurrentFxRateResolver fxRateResolver, Clock clock) {
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
-        this.fxRateProvider = Objects.requireNonNull(fxRateProvider);
+        this.fxRateResolver = Objects.requireNonNull(fxRateResolver);
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -69,10 +68,7 @@ public class SimulateReceivableUseCase {
 
         BigDecimal fxRateBrlPerUsd = null;
         if (targetCurrency == CurrencyCode.USD) {
-            FxRate fxRate = fxRateProvider.getLatestRate(
-                    CurrencyCode.USD.name(),
-                    CurrencyCode.BRL.name(),
-                    now);
+            FxRate fxRate = fxRateResolver.usdBrlAt(now);
             fxRateBrlPerUsd = fxRate.getRate();
         }
 

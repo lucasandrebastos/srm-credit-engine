@@ -3,7 +3,6 @@ package com.srm.credit_engine.application;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
-import com.srm.credit_engine.domain.fx.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.domain.model.ReceivableStatus;
 import com.srm.credit_engine.domain.pricing.CurrencyCode;
@@ -42,7 +41,7 @@ public class SettleReceivableUseCase {
     private final ReceivableJpaRepository receivableRepository;
     private final SettlementJpaRepository settlementRepository;
     private final PricingEngine pricingEngine;
-    private final FxRateProvider fxRateProvider;
+    private final CurrentFxRateResolver fxRateResolver;
     private final Clock clock;
     private final TransactionTemplate writeTransaction;
     private final TransactionTemplate readTransaction;
@@ -51,13 +50,13 @@ public class SettleReceivableUseCase {
             ReceivableJpaRepository receivableRepository,
             SettlementJpaRepository settlementRepository,
             PricingEngine pricingEngine,
-            FxRateProvider fxRateProvider,
+            CurrentFxRateResolver fxRateResolver,
             Clock clock,
             PlatformTransactionManager transactionManager) {
         this.receivableRepository = Objects.requireNonNull(receivableRepository);
         this.settlementRepository = Objects.requireNonNull(settlementRepository);
         this.pricingEngine = Objects.requireNonNull(pricingEngine);
-        this.fxRateProvider = Objects.requireNonNull(fxRateProvider);
+        this.fxRateResolver = Objects.requireNonNull(fxRateResolver);
         this.clock = Objects.requireNonNull(clock);
         this.writeTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction = new TransactionTemplate(transactionManager);
@@ -138,7 +137,7 @@ public class SettleReceivableUseCase {
         CurrencyCode targetCurrency = CurrencyCode.valueOf(paymentCurrency);
         // C3: a taxa gravada é quantos BRL valem 1 USD. USD = valor presente em BRL já arredondado / essa taxa.
         FxRate fxRate = targetCurrency == CurrencyCode.USD
-                ? resolveFxRate(settledAt)
+                ? fxRateResolver.usdBrlAt(settledAt)
                 : null;
         BigDecimal fxRateUsed = fxRate != null
                 ? fxRate.getRate().setScale(RATE_SCALE, RoundingMode.HALF_EVEN)
@@ -194,14 +193,6 @@ public class SettleReceivableUseCase {
             throw new IdempotencyConflictException(existing.getIdempotencyKey());
         }
         return SettlementOutcome.replayed(existing);
-    }
-
-    private FxRate resolveFxRate(Instant asOf) {
-        FxRate fxRate = fxRateProvider.getLatestRate(CurrencyCode.USD.name(), CurrencyCode.BRL.name(), asOf);
-        if (fxRate == null || fxRate.getRate() == null || fxRate.getRate().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Invalid FX rate for USD/BRL");
-        }
-        return fxRate;
     }
 
     private String normalizeKey(String key) {

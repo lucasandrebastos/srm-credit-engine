@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static com.srm.credit_engine.support.PostgresIntegrationTest.TEST_MAX_RATE_AGE;
 
 import com.jayway.jsonpath.JsonPath;
 import com.srm.credit_engine.domain.fx.FxRateProvider;
@@ -242,6 +243,49 @@ class CreditEngineApiIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(get("/api/v1/settlements").param("from", "07/12/2026"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    // ---------- câmbio: integração e política de queda ----------
+
+    @Test
+    void fxRefreshRegistersTheProviderQuote() throws Exception {
+        // Relógio no passado: a taxa gravada não pode virar a "vigente" das outras classes de teste.
+        clock.setInstant(IntegrationTestConfig.BASE_INSTANT.minus(Duration.ofDays(90)));
+
+        mvc.perform(post("/api/v1/fx-rates/refresh"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.baseCurrency").value("USD"))
+                .andExpect(jsonPath("$.quoteCurrency").value("BRL"))
+                .andExpect(jsonPath("$.rate").value("5.4321"))
+                .andExpect(jsonPath("$.validFrom").value("2026-09-08T16:00:00Z"));
+    }
+
+    @Test
+    void staleRateBlocksUsdWithoutPartialStateWhileBrlKeepsWorking() throws Exception {
+        // Toda taxa registrada fica mais velha que a janela de tolerância dos testes.
+        clock.setInstant(IntegrationTestConfig.BASE_INSTANT.plus(Duration.parse(TEST_MAX_RATE_AGE)).plus(Duration.ofDays(1)));
+        String farDueDate = "2040-01-01";
+        String simulation = """
+                {"faceValue":"100000.00","type":"DUPLICATA_MERCANTIL","dueDate":"%s","paymentCurrency":"%s"}""";
+
+        mvc.perform(post("/api/v1/simulations").contentType(MediaType.APPLICATION_JSON)
+                        .content(simulation.formatted(farDueDate, "USD")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("urn:srm:problem:fx-rate-unavailable"));
+        mvc.perform(post("/api/v1/simulations").contentType(MediaType.APPLICATION_JSON)
+                        .content(simulation.formatted(farDueDate, "BRL")))
+                .andExpect(status().isOk());
+
+        String receivable = registerReceivable("100000.00", farDueDate)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long receivableId = idFrom(receivable, "$.id");
+
+        settle(UUID.randomUUID().toString(), receivableId, "USD")
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("urn:srm:problem:fx-rate-unavailable"));
+        mvc.perform(get("/api/v1/receivables/{id}", receivableId))
+                .andExpect(jsonPath("$.status").value("PENDING"));
     }
 
     // ---------- OpenAPI ----------

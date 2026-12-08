@@ -22,6 +22,17 @@ spring:
 app:
   pricing:
     default-base-rate: 0.01 # 1,00% a.m.
+  fx:
+    # Taxa mais velha que isso bloqueia operações em USD (503). 24h ~ PTAX diária.
+    max-rate-age: PT24H
+    provider:
+      timeout: PT1S
+      max-attempts: 3
+      backoff: PT0.2S # linear: 0.2s, 0.4s
+    simulated:
+      rate: 5.4321
+      latency: PT0.05S
+      available: true
 
 management:
   endpoints:

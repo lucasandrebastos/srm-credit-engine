@@ -48,6 +48,12 @@ public class FxRateController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    /** Integração (mockada) com o provedor: timeout + retry na leitura; 503 se ele não responder. */
+    @PostMapping("/refresh")
+    public ResponseEntity<FxRateResult> refresh() {
+        return ResponseEntity.status(HttpStatus.CREATED).body(fxRateService.refreshUsdBrl());
+    }
+
     @GetMapping("/latest")
     public ResponseEntity<FxRateResult> latest(
             @RequestParam String baseCurrency,

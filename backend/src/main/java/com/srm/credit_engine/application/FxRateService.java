@@ -11,9 +11,16 @@ import org.springframework.stereotype.Service;
 public class FxRateService {
 
     private final FxRateProvider fxRateProvider;
+    private final FxRateRefresher fxRateRefresher;
 
-    public FxRateService(FxRateProvider fxRateProvider) {
+    public FxRateService(FxRateProvider fxRateProvider, FxRateRefresher fxRateRefresher) {
         this.fxRateProvider = fxRateProvider;
+        this.fxRateRefresher = fxRateRefresher;
+    }
+
+    /** Busca a cotação USD/BRL no provedor externo e a registra como taxa vigente. */
+    public FxRateResult refreshUsdBrl() {
+        return FxRateResult.fromDomain(fxRateRefresher.refreshUsdBrl());
     }
 
     public record FxRateCommand(

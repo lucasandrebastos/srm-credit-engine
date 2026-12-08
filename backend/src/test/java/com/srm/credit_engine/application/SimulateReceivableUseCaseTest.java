@@ -14,6 +14,7 @@ import com.srm.credit_engine.domain.pricing.DuplicataMercantilStrategy;
 import com.srm.credit_engine.domain.pricing.PricingEngine;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -67,7 +68,9 @@ class SimulateReceivableUseCaseTest {
         };
 
         useCase = new SimulateReceivableUseCase(
-                pricingEngine, fxRateProvider, Clock.fixed(NOW, ZoneOffset.UTC));
+                pricingEngine,
+                new CurrentFxRateResolver(fxRateProvider, Duration.ofHours(24)),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
