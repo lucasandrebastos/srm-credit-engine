@@ -1,6 +1,6 @@
 package com.srm.credit_engine.support;
 
-import com.srm.credit_engine.domain.fx.FxRateProvider;
+import com.srm.credit_engine.application.port.out.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import java.math.BigDecimal;
 import java.time.Instant;

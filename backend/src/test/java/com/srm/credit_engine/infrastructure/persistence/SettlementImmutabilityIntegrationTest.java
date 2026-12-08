@@ -3,9 +3,9 @@ package com.srm.credit_engine.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.srm.credit_engine.application.SettleReceivableUseCase;
-import com.srm.credit_engine.application.SettleReceivableUseCase.SettleCommand;
-import com.srm.credit_engine.application.SettlementResult;
+import com.srm.credit_engine.application.dto.SettleCommand;
+import com.srm.credit_engine.application.dto.SettlementResult;
+import com.srm.credit_engine.application.usecase.SettleReceivableUseCase;
 import com.srm.credit_engine.domain.model.ReceivableType;
 import com.srm.credit_engine.support.PostgresIntegrationTest;
 import java.math.BigDecimal;

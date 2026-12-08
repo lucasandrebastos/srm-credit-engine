@@ -176,15 +176,26 @@ bloqueia USD depois que a cotação gravada passa de 24h.
 
 ```
 backend/src/main/java/com/srm/credit_engine/
-├── api/             Controllers, DTOs com Bean Validation, RFC 7807 (GlobalExceptionHandler), RequestIdFilter
-├── application/     Casos de uso: simular, liquidar, extrato, câmbio (refresh com timeout/retry)
+├── api/
+│   ├── controller/  Um controller por recurso; cada endpoint chama um caso de uso
+│   ├── dto/         Requests com Bean Validation (toCommand() converte para a aplicação)
+│   ├── error/       RFC 7807 (GlobalExceptionHandler)
+│   └── filter/      RequestIdFilter (correlação de logs)
+├── application/
+│   ├── usecase/     Um caso de uso por ação: liquidar, simular, cadastrar/consultar, extrato, câmbio
+│   ├── service/     Colaboradores dos casos de uso: taxa vigente, refresh com timeout/retry,
+│   │                chave de idempotência, hash do pedido, métricas e logs da liquidação
+│   ├── dto/         Commands e Results
+│   └── port/out/    Portas implementadas pela infraestrutura: repositórios, extrato, cotações
 ├── domain/
 │   ├── pricing/     PricingEngine + Strategy por tipo de recebível + TermCalculator (vencimento → meses)
-│   ├── fx/          Portas: FxRateProvider (cotação gravada) e FxQuoteClient (provedor externo)
-│   ├── model/       Receivable, FxRate, enums
+│   ├── model/       Receivable, Settlement, FxRate, enums
 │   └── exception/   Erros de negócio, cada um com seu status HTTP
-└── infrastructure/  JPA, SQL nativo do extrato, adaptadores de câmbio, configuração (Jackson, OpenAPI, Clock)
+└── infrastructure/  Adaptadores das portas (JPA, SQL nativo do extrato, câmbio), configuração
 ```
+
+Dependências apontam para dentro: `api → application → domain`, e `infrastructure` implementa as
+portas de `application/port/out`. A aplicação não conhece JPA nem HTTP.
 
 Novo tipo de recebível = uma classe `PricingStrategy` registrada; a fórmula
 `VP = Face / (1 + base + spread)^meses` vive em um lugar só (`CompoundDiscountPricingStrategy`).
