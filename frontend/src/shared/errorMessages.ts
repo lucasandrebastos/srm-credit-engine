@@ -3,13 +3,11 @@ import { ApiError } from '../api/client'
 export interface DisplayError {
   message: string
   fieldErrors: Record<string, string>
-  /** true quando repetir a mesma operação é seguro e pode resolver (rede, indisponibilidade). */
   retryable: boolean
 }
 
 const PROBLEM_PREFIX = 'urn:srm:problem:'
 
-/** Texto para o operador, decidido pelo `type` do problem (contrato estável), não pelo `detail`. */
 export function describeError(error: unknown): DisplayError {
   if (!(error instanceof ApiError)) {
     return { message: 'Erro inesperado. Tente novamente.', fieldErrors: {}, retryable: true }
@@ -43,7 +41,6 @@ export function describeError(error: unknown): DisplayError {
     case 'fx-provider-unavailable':
       return result('Provedor de câmbio indisponível no momento. Tente novamente em instantes.', true)
     default:
-      // Sem problem+json do backend: proxy/gateway sem conseguir falar com ele.
       if (error.status === 502 || error.status === 503 || error.status === 504) {
         return result('Servidor indisponível no momento. Tente novamente em instantes.', true)
       }

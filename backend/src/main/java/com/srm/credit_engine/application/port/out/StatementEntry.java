@@ -5,7 +5,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** Linha do extrato: liquidação junto com os dados do recebível liquidado. */
 public record StatementEntry(
         Long settlementId,
         Long receivableId,

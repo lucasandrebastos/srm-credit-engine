@@ -5,10 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.srm.credit_engine.domain.pricing.CurrencyCode;
 import org.junit.jupiter.api.Test;
 
-/**
- * O hash é persistido com cada liquidação: se o formato mudar, replays legítimos de liquidações
- * antigas viram 422. Valores de referência calculados fora do Java ({@code printf '1|BRL' | sha256sum}).
- */
 class SettlementRequestFingerprintTest {
 
     @Test

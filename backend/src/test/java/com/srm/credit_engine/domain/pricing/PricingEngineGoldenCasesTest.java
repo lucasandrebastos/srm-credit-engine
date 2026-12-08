@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class PricingEngineGoldenCasesTest {
 
-    private static final BigDecimal BASE_RATE = new BigDecimal("0.01"); // 1,00% a.m.
+    private static final BigDecimal BASE_RATE = new BigDecimal("0.01");
     private PricingEngine pricingEngine;
 
     @BeforeEach

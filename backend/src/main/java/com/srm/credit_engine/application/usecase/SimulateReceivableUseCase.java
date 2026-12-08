@@ -41,7 +41,6 @@ public class SimulateReceivableUseCase {
             fxRateBrlPerUsd = fxRate.getRate();
         }
 
-        // Valor de face e prazo são validados pela strategy do tipo, a mesma regra da liquidação.
         PricingResult pricing = pricingEngine.price(
                 command.type(),
                 command.faceValue(),

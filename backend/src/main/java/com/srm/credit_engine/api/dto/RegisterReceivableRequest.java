@@ -10,7 +10,6 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-/** Limites alinhados ao schema: assignor_name VARCHAR(160), face_value NUMERIC(19,2). */
 public record RegisterReceivableRequest(
         @NotBlank @Size(max = 160) String assignorName,
         @NotNull ReceivableType type,

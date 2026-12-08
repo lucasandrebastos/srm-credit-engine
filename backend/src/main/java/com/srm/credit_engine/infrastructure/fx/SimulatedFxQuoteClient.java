@@ -8,10 +8,6 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * Provedor de cotações mockado (o desafio permite integração simulada). Latência e disponibilidade
- * são configuráveis para demonstrar timeout, retry e o 503 sem depender de um serviço real.
- */
 @Component
 public class SimulatedFxQuoteClient implements FxQuoteClient {
 
@@ -36,7 +32,6 @@ public class SimulatedFxQuoteClient implements FxQuoteClient {
         try {
             Thread.sleep(latency);
         } catch (InterruptedException e) {
-            // timeout de quem chamou: devolve a thread sem completar a chamada
             Thread.currentThread().interrupt();
             throw new IllegalStateException("FX quote request interrupted", e);
         }

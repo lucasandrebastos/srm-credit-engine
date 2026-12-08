@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 
-/** Taxa vigente de um par num instante ({@code asOf} nulo = agora). */
 @Service
 public class GetLatestFxRateUseCase {
 

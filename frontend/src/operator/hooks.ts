@@ -5,7 +5,6 @@ import type { Settlement, SimulationRequest, SimulationResult } from '../api/typ
 import { useLatestRequest } from '../shared/useLatestRequest'
 import { createSettlementSession } from './settlementSession'
 
-/** Simulação ao digitar: debounce + cancelamento ficam no scheduler compartilhado. */
 export function useSimulation(request: SimulationRequest | null) {
   return useLatestRequest<SimulationRequest, SimulationResult>(simulate, request)
 }

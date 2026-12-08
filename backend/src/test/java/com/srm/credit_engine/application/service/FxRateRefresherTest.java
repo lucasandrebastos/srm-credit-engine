@@ -26,7 +26,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Timeout, retry e "grava uma vez só", com um provedor roteirizado (sem rede, sem banco). */
 class FxRateRefresherTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T16:00:00Z");
@@ -75,7 +74,7 @@ class FxRateRefresherTest {
                 slowCallInterrupted.countDown();
                 Thread.currentThread().interrupt();
             }
-            return quote("9.9999", QUOTED_AT); // resposta tardia: nunca pode ser gravada
+            return quote("9.9999", QUOTED_AT);
         }).then(() -> quote("5.4321", QUOTED_AT));
 
         long start = System.nanoTime();
@@ -154,7 +153,6 @@ class FxRateRefresherTest {
         return new FxQuote("USD", "BRL", new BigDecimal(rate), quotedAt);
     }
 
-    /** Cada chamada consome o próximo comportamento roteirizado. */
     private static final class ScriptedQuoteClient implements FxQuoteClient {
 
         private final Deque<Supplier<FxQuote>> script = new ArrayDeque<>();

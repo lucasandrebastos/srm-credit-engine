@@ -1,4 +1,3 @@
-
 package com.srm.credit_engine.domain.pricing;
 
 import java.math.BigDecimal;

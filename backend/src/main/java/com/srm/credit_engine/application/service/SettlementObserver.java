@@ -15,10 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/**
- * Métricas e logs da liquidação, fora do fluxo de negócio. Um único timer {@code credit.settlement}:
- * count por outcome = volume de negócio; percentis = latência.
- */
 @Component
 public class SettlementObserver {
 
@@ -93,7 +89,6 @@ public class SettlementObserver {
         }
     }
 
-    /** Tag com conjunto fechado de valores: entrada livre do cliente não pode criar séries novas. */
     private static String currencyTag(String rawCurrency) {
         if (rawCurrency == null || rawCurrency.isBlank()) {
             return CurrencyCode.BRL.name();

@@ -22,17 +22,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-/**
- * Todas as respostas de erro seguem RFC 7807 (application/problem+json). A classe base já converte
- * os erros do próprio Spring MVC (body ilegível, header obrigatório ausente, validação de @Valid).
- * Nenhum erro de negócio vira 500; o que chega ao 500 é bug, e o detalhe interno fica só no log.
- */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    /** Bean Validation: devolve todos os campos inválidos, não só "Invalid request content". */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
@@ -61,14 +55,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 ex.getMessage());
     }
 
-    /** 422, não 409: mesma chave com outro pedido (draft IETF do header Idempotency-Key). */
     @ExceptionHandler(IdempotencyConflictException.class)
     ProblemDetail handleIdempotencyConflict(IdempotencyConflictException ex) {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "idempotency-key-reused", "Idempotency key reused",
                 ex.getMessage());
     }
 
-    /** 503: condição operacional temporária (taxa ausente/velha); BRL continua disponível. */
     @ExceptionHandler(FxRateUnavailableException.class)
     ProblemDetail handleFxRateUnavailable(FxRateUnavailableException ex) {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "fx-rate-unavailable", "FX rate unavailable",

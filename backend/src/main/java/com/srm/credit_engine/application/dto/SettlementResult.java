@@ -5,7 +5,6 @@ import com.srm.credit_engine.domain.model.Settlement;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** Liquidação registrada, com todos os insumos do cálculo (auditoria). */
 public record SettlementResult(
         Long settlementId,
         Long receivableId,

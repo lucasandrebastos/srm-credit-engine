@@ -13,11 +13,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/**
- * Correlaciona todos os logs de uma requisição pelo campo {@code requestId} (MDC) e devolve o id no
- * header {@code X-Request-Id}. Um id enviado pelo cliente é reaproveitado só se for seguro: valor
- * livre no log permitiria injeção de linhas falsas ou campos gigantes.
- */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestIdFilter extends OncePerRequestFilter {
@@ -35,7 +30,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } finally {
-            MDC.remove(MDC_KEY); // a thread volta ao pool: não pode carregar o id para outra requisição
+            MDC.remove(MDC_KEY);
         }
     }
 

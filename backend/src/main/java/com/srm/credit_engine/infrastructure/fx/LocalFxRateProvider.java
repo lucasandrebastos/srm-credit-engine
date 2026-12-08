@@ -11,10 +11,6 @@ import java.util.NoSuchElementException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Cadastro de taxas no banco (fonte de verdade da precificação). Acesso direto, na transação de
- * quem chama: timeout e retry ficam na integração externa ({@code FxRateRefresher}), não aqui.
- */
 @Component
 public class LocalFxRateProvider implements FxRateProvider {
 
@@ -39,7 +35,6 @@ public class LocalFxRateProvider implements FxRateProvider {
     @Override
     @Transactional(readOnly = true)
     public FxRate getLatestRate(String baseCurrency, String quoteCurrency, Instant asOf) {
-        // Normaliza e valida os códigos pelo mesmo construtor do domínio usado no cadastro.
         FxRate probe = new FxRate(null, baseCurrency, quoteCurrency, BigDecimal.ONE, Instant.EPOCH, Instant.EPOCH);
         Instant referenceTime = asOf != null ? asOf : clock.instant();
 

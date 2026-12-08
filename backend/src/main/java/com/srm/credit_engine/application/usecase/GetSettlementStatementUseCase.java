@@ -14,7 +14,6 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Extrato de liquidações, filtrado e paginado. */
 @Service
 public class GetSettlementStatementUseCase {
 
@@ -41,13 +40,10 @@ public class GetSettlementStatementUseCase {
 
         StatementCriteria criteria = new StatementCriteria(
                 startOfDay(query.from()),
-                // "to" inclusivo vira limite exclusivo no início do dia seguinte: inclui 23:59:59.999...
                 query.to() == null ? null : startOfDay(query.to().plusDays(1)),
                 normalizeAssignor(query.assignor()),
                 normalizeCurrency(query.paymentCurrency()));
 
-        // Em READ COMMITTED, count e página são snapshots distintos. Como liquidações são append-only,
-        // a única divergência possível é uma liquidação nova entre as duas leituras: aceitável num extrato.
         long total = statementReader.count(criteria);
         List<StatementEntry> content = total == 0
                 ? List.of()

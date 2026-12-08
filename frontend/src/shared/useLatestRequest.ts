@@ -6,13 +6,6 @@ import {
   type RequestState,
 } from './latestRequestScheduler'
 
-/**
- * Adaptador React do scheduler: a lógica de debounce/cancelamento vive (e é testada) lá.
- *
- * @param request pedido atual; null = nada a buscar. Comparado por conteúdo (JSON), não por
- *   referência, porque o objeto é recriado a cada render.
- * @param delayFor atraso para a mudança de `previous` para `next` (padrão: debounce de digitação).
- */
 export function useLatestRequest<Req, Res>(
   run: RequestFn<Req, Res>,
   request: Req | null,
@@ -40,7 +33,6 @@ export function useLatestRequest<Req, Res>(
     scheduler.current?.schedule(next, delay)
   }, [key])
 
-  // Estável: quem usa pode declará-lo como dependência de efeito sem disparos extras.
   const retry = useCallback(() => scheduler.current?.retry(), [])
 
   return { state, retry }

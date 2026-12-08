@@ -11,7 +11,6 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cadastro de recebíveis cedidos ao fundo (valor de face sempre em BRL). */
 @Service
 public class RegisterReceivableUseCase {
 
@@ -28,7 +27,6 @@ public class RegisterReceivableUseCase {
         Objects.requireNonNull(command, "command is required");
         Receivable receivable = Receivable.register(
                 command.assignorName(), command.type(), command.faceValue(), command.dueDate());
-        // Mesma regra de prazo da precificação: um título vencido não pode ser cedido.
         TermCalculator.termInMonths(Instant.now(clock), receivable.getDueDate());
 
         return ReceivableResult.from(repository.add(receivable));

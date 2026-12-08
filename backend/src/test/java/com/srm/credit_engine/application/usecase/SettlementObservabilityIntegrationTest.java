@@ -22,10 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-/**
- * Métrica de negócio e log estruturado da liquidação. O registry é compartilhado entre classes,
- * então as asserções são sobre o incremento, não sobre o valor absoluto.
- */
 @ExtendWith(OutputCaptureExtension.class)
 class SettlementObservabilityIntegrationTest extends PostgresIntegrationTest {
 
@@ -57,7 +53,6 @@ class SettlementObservabilityIntegrationTest extends PostgresIntegrationTest {
         useCase.execute(new SettleCommand(key, receivableId, "BRL"));
         assertThatThrownBy(() -> useCase.execute(new SettleCommand(UUID.randomUUID().toString(), receivableId, "BRL")));
         assertThatThrownBy(() -> useCase.execute(new SettleCommand(key, receivableId, "USD")));
-        // moeda livre do cliente não vira série nova: cai em "other"
         assertThatThrownBy(() -> useCase.execute(new SettleCommand(UUID.randomUUID().toString(), receivableId, "XYZ")));
 
         assertThat(count("created", "BRL")).isEqualTo(created + 1);

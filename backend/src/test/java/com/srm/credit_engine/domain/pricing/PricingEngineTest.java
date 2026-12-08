@@ -9,15 +9,10 @@ import java.math.RoundingMode;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/**
- * Contrato entre o {@link PricingEngine} e as strategies: o engine não conhece a fórmula,
- * só orquestra deságio e conversão cambial a partir do valor presente que a strategy devolve.
- */
 class PricingEngineTest {
 
     private static final BigDecimal BASE_RATE = new BigDecimal("0.01");
 
-    /** Regra deliberadamente diferente de juros compostos: deságio fixo de 10% sobre o face. */
     private static final class FlatTenPercentStrategy implements PricingStrategy {
         @Override
         public ReceivableType supportedType() {
@@ -50,7 +45,6 @@ class PricingEngineTest {
         assertEquals(new BigDecimal("90000.00"), result.presentValueBrl());
         assertEquals(new BigDecimal("10000.00"), result.discountAmountBrl());
         assertEquals(new BigDecimal("0.100"), result.spreadRate());
-        // 90000.00 / 5.4321 = 16568.178... -> 16568.18: a conversão parte do BRL que a strategy devolveu
         assertEquals(new BigDecimal("16568.18"), result.settledAmount());
     }
 

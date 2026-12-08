@@ -13,11 +13,6 @@ export interface SettlementApi {
 }
 
 export interface SettlementSession {
-  /**
-   * Cadastra (se ainda não cadastrou) e liquida o que está no formulário. Chamadas enquanto uma
-   * está em andamento devolvem a mesma Promise: o botão desabilitado não basta, porque dois cliques
-   * no mesmo frame chegam antes de o React re-renderizar, e o cadastro não é idempotente.
-   */
   submit(form: OperatorForm): Promise<Settlement>
 }
 
@@ -37,7 +32,6 @@ export function createSettlementSession(api: SettlementApi, newKey?: KeyGenerato
         dueDate: form.dueDate,
       })
       receivableId = receivable.id
-      // Guardado ANTES de liquidar: se a liquidação falhar, o retry usa este recebível.
       intent = withReceivable(intent, receivableId)
     }
 
@@ -45,7 +39,6 @@ export function createSettlementSession(api: SettlementApi, newKey?: KeyGenerato
       { receivableId, paymentCurrency: form.paymentCurrency },
       intent.idempotencyKey,
     )
-    // Concluída: um próximo envio é uma operação nova.
     intent = null
     return settlement
   }

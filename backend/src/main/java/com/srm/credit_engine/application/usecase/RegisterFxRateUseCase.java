@@ -6,7 +6,6 @@ import com.srm.credit_engine.application.port.out.FxRateProvider;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 
-/** Cadastro manual de taxa de câmbio. */
 @Service
 public class RegisterFxRateUseCase {
 

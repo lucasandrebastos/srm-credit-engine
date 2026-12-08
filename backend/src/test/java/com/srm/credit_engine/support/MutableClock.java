@@ -7,7 +7,6 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Relógio de teste ajustável: fixa o "agora" e permite simular um retry em outro instante. */
 public final class MutableClock extends Clock {
 
     private final AtomicReference<Instant> now;

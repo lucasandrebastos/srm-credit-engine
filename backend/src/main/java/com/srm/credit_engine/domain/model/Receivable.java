@@ -6,13 +6,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
 
-/**
- * Recebível cedido ao fundo. O valor de face é sempre em BRL (o título é emitido no Brasil);
- * apenas a moeda de pagamento da liquidação varia.
- *
- * <p>{@code version} é o controle de concorrência otimista: quem persiste o recebível deve rejeitar
- * a gravação se a versão mudou desde a leitura.
- */
 public class Receivable {
 
     private final Long id;
@@ -43,7 +36,6 @@ public class Receivable {
         this.createdAt = createdAt;
     }
 
-    /** Novo recebível, ainda não persistido: id, versão e data de criação são atribuídos ao gravar. */
     public static Receivable register(
             String assignorName, ReceivableType type, BigDecimal faceValueBrl, LocalDate dueDate) {
         if (assignorName == null || assignorName.isBlank()) {
@@ -55,12 +47,10 @@ public class Receivable {
         if (faceValueBrl == null || faceValueBrl.signum() <= 0) {
             throw new IllegalArgumentException("faceValue must be greater than zero");
         }
-        // dueDate depende do relógio (prazo mínimo): validado por TermCalculator em quem cadastra.
         return new Receivable(
                 null, assignorName.trim(), type, faceValueBrl, dueDate, ReceivableStatus.PENDING, null, null);
     }
 
-    /** Reconstrói um recebível já persistido; os dados vêm do armazenamento e não são revalidados. */
     public static Receivable restore(
             Long id,
             String assignorName,
@@ -81,7 +71,6 @@ public class Receivable {
                 createdAt);
     }
 
-    /** Um recebível só é liquidado uma vez. */
     public void settle() {
         if (status == ReceivableStatus.SETTLED) {
             throw new ReceivableAlreadySettledException(id);

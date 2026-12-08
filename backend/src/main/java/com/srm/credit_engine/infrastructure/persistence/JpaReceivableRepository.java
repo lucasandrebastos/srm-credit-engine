@@ -8,7 +8,6 @@ import java.util.Optional;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Repository;
 
-/** Adaptador JPA da porta {@link ReceivableRepository}. */
 @Repository
 class JpaReceivableRepository implements ReceivableRepository {
 
@@ -28,16 +27,6 @@ class JpaReceivableRepository implements ReceivableRepository {
         return jpa.findById(id).map(ReceivableJpaEntity::toDomain);
     }
 
-    /**
-     * Na mesma transação da leitura, findById devolve a entidade já gerenciada (sem nova consulta).
-     * Duas barreiras garantem a regra de versão:
-     * <ol>
-     *   <li>a versão do domínio é comparada à da entidade, para o caso de o recebível ter sido lido
-     *       em outra transação;</li>
-     *   <li>o flush emite {@code UPDATE ... WHERE version = ?}: a requisição concorrente perdedora
-     *       espera o commit da vencedora, afeta 0 linhas e recebe OptimisticLockingFailure.</li>
-     * </ol>
-     */
     @Override
     public void update(Receivable receivable) {
         ReceivableJpaEntity entity = jpa.findById(receivable.getId())

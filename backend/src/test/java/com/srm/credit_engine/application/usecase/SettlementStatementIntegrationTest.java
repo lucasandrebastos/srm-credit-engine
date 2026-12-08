@@ -24,10 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/**
- * Extrato contra PostgreSQL real (SQL nativo + índices da V3). O banco é compartilhado entre classes
- * e append-only: cada teste marca seus cedentes com um tag único e filtra por ele.
- */
 class SettlementStatementIntegrationTest extends PostgresIntegrationTest {
 
     private static final LocalDate DUE_DATE = LocalDate.parse("2027-06-01");
@@ -49,7 +45,6 @@ class SettlementStatementIntegrationTest extends PostgresIntegrationTest {
     @BeforeEach
     void setUp() {
         tag = "Stmt-" + UUID.randomUUID();
-        // Mais antiga que as taxas das outras classes, para não mudar a "vigente" que elas conferem.
         fxRateProvider.registerRate("USD", "BRL", new BigDecimal("5.4321"),
                 IntegrationTestConfig.BASE_INSTANT.minus(Duration.ofDays(60))
                         .plusMillis(FX_SEQUENCE.incrementAndGet()));
@@ -75,9 +70,9 @@ class SettlementStatementIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void periodUsesSaoPauloCalendarDaysWithInclusiveEnd() {
-        settleAt("2026-12-07T02:30:00Z", tag + " A", "BRL");             // 06/12 23:30 em SP
-        Long lateEvening = settleAt("2026-12-08T02:30:00Z", tag + " B", "BRL"); // 07/12 23:30 em SP
-        settleAt("2026-12-08T03:30:00Z", tag + " C", "BRL");             // 08/12 00:30 em SP
+        settleAt("2026-12-07T02:30:00Z", tag + " A", "BRL");
+        Long lateEvening = settleAt("2026-12-08T02:30:00Z", tag + " B", "BRL");
+        settleAt("2026-12-08T03:30:00Z", tag + " C", "BRL");
 
         LocalDate day = LocalDate.parse("2026-12-07");
         StatementPage page = statementUseCase.execute(query(day, day, tag, null, 0, 20));
@@ -95,7 +90,6 @@ class SettlementStatementIntegrationTest extends PostgresIntegrationTest {
         StatementPage page = statementUseCase.execute(query(day, day, tag, "usd", 0, 20));
 
         assertThat(page.content()).extracting(StatementEntry::settlementId).containsExactly(usd);
-        // 04/12 → 01/06: ceil = 6 meses; 100000 / 1.025^6 = 86229.69 BRL / 5.4321 = 15874.10 USD
         assertThat(page.content().getFirst().settledAmount()).isEqualTo(new BigDecimal("15874.10"));
         assertThat(page.content().getFirst().fxRateUsed()).isEqualTo(new BigDecimal("5.432100"));
     }
@@ -123,7 +117,6 @@ class SettlementStatementIntegrationTest extends PostgresIntegrationTest {
         settleAt("2026-12-01T15:00:00Z", tag + " Alfa", "BRL");
         Long promo = settleAt("2026-12-02T15:00:00Z", tag + " 50%_Off", "BRL");
 
-        // Sem escape, "<tag>%" casaria com todos os cedentes do tag.
         assertThat(statementUseCase.execute(query(null, null, tag + "%", null, 0, 20)).content()).isEmpty();
         assertThat(statementUseCase.execute(query(null, null, tag + " 50%_off", null, 0, 20)).content())
                 .extracting(StatementEntry::settlementId)

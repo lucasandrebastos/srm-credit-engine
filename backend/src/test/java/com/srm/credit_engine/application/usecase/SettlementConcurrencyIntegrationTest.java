@@ -31,10 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/**
- * Duas liquidações simultâneas do mesmo recebível (desafio §6, Sênior). A barreira no câmbio garante
- * que as duas leem a versão 0 do recebível antes de qualquer escrita: o conflito acontece sempre.
- */
 class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
@@ -74,7 +70,6 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
 
         assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.error()).isNull());
         assertThat(outcomes.get(0).result().settlement()).isEqualTo(outcomes.get(1).result().settlement());
-        // um caller cria (201), o outro recebe o replay (200)
         assertThat(outcomes).filteredOn(outcome -> outcome.result().created()).hasSize(1);
         assertSingleSettlementAndVersion(receivable);
     }
@@ -96,7 +91,6 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
         assertThat(loserError)
                 .isInstanceOf(ReceivableAlreadySettledException.class)
                 .hasMessageContaining("already settled by a concurrent request")
-                // prova de que quem barrou foi o @Version, e não a constraint UNIQUE
                 .hasCauseInstanceOf(OptimisticLockingFailureException.class);
         assertSingleSettlementAndVersion(receivable);
     }
@@ -139,7 +133,6 @@ class SettlementConcurrencyIntegrationTest extends PostgresIntegrationTest {
 
         assertThat(settlements).isEqualTo(1);
         assertThat(reloaded.getStatus()).isEqualTo(ReceivableStatus.SETTLED);
-        // só uma das duas transações conseguiu o UPDATE condicionado à versão
         assertThat(reloaded.getVersion()).isEqualTo(1L);
     }
 }

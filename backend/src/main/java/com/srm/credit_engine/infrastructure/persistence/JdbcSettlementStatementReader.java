@@ -17,11 +17,6 @@ import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/**
- * Adaptador JDBC da porta {@link SettlementStatementReader}. Extrato em SQL nativo: leitura analítica
- * (join + filtros + paginação) fica fora do ORM. O WHERE só recebe os filtros informados, para o PostgreSQL planejar com os índices da V3
- * (o padrão "(:x IS NULL OR ...)" leva a plano genérico). Todo valor entra como parâmetro com bind.
- */
 @Repository
 class JdbcSettlementStatementReader implements SettlementStatementReader {
 
@@ -89,12 +84,10 @@ class JdbcSettlementStatementReader implements SettlementStatementReader {
             return new Where(sql, params);
         }
 
-        /** O texto do usuário é literal: "%" e "_" não podem virar curinga. */
         private static String escapeLike(String value) {
             return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
         }
 
-        /** O driver do PostgreSQL mapeia OffsetDateTime para timestamptz sem depender do fuso da JVM. */
         private static OffsetDateTime toTimestamptz(Instant instant) {
             return instant.atOffset(ZoneOffset.UTC);
         }

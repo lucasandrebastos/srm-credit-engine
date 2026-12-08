@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ChequePreDatadoStrategy extends CompoundDiscountPricingStrategy {
 
-    private static final BigDecimal SPREAD = new BigDecimal("0.025"); // 2,5% a.m.
+    private static final BigDecimal SPREAD = new BigDecimal("0.025");
 
     @Override
     public ReceivableType supportedType() {

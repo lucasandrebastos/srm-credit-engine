@@ -61,15 +61,9 @@ public class SettleReceivableUseCase {
         this.readTransaction.setReadOnly(true);
     }
 
-    /** Pedido já validado e normalizado. */
     private record ValidRequest(IdempotencyKey key, Long receivableId, CurrencyCode paymentCurrency, String hash) {
     }
 
-    /**
-     * Liquida em uma transação. Se uma requisição concorrente vencer a disputa pelo mesmo recebível
-     * (optimistic locking) ou pela mesma chave (UNIQUE), esta transação é desfeita e o resultado é
-     * decidido relendo o banco numa transação nova: replay, conflito de chave ou recebível já liquidado.
-     */
     public SettlementOutcome execute(SettleCommand command) {
         Objects.requireNonNull(command, "command is required");
         SettlementObserver.Observation observation = observer.start(command);
@@ -103,7 +97,6 @@ public class SettleReceivableUseCase {
     }
 
     private SettlementOutcome settle(ValidRequest request) {
-        // A liquidação é o próprio registro de idempotência: mesma chave devolve o resultado gravado.
         Optional<Settlement> previous = settlementRepository.findByIdempotencyKey(request.key().value());
         if (previous.isPresent()) {
             return replayOrReject(previous.get(), request);
@@ -113,18 +106,14 @@ public class SettleReceivableUseCase {
                 .findById(request.receivableId())
                 .orElseThrow(() -> new ReceivableNotFoundException(request.receivableId()));
 
-        // Muda o estado só em memória, antes da precificação: recebível já liquidado é 409 mesmo
-        // quando o câmbio está indisponível. A gravação acontece em update(), mais abaixo.
         receivable.settle();
 
         Instant settledAt = Instant.now(clock);
         int termMonths = TermCalculator.termInMonths(settledAt, receivable.getDueDate());
 
-        // C3: a taxa gravada é quantos BRL valem 1 USD. USD = valor presente em BRL já arredondado / essa taxa.
         FxRate fxRate = request.paymentCurrency() == CurrencyCode.USD
                 ? fxRateResolver.usdBrlAt(settledAt)
                 : null;
-        // A precificação usa a taxa na mesma escala em que ela é gravada na liquidação.
         BigDecimal fxRateBrlPerUsd = fxRate != null
                 ? fxRate.getRate().setScale(Settlement.RATE_SCALE, RoundingMode.HALF_EVEN)
                 : null;
@@ -137,8 +126,6 @@ public class SettleReceivableUseCase {
                 request.paymentCurrency(),
                 fxRateBrlPerUsd);
 
-        // Gravado ANTES do INSERT: o UPDATE ... WHERE version = ? é o ponto de disputa. A requisição
-        // perdedora espera o commit da vencedora, afeta 0 linhas e recebe OptimisticLockingFailure.
         receivableRepository.update(receivable);
 
         Settlement settlement = Settlement.create(
@@ -155,13 +142,11 @@ public class SettleReceivableUseCase {
     private SettlementOutcome resolveConcurrentWrite(RuntimeException concurrentWrite, ValidRequest request) {
         Optional<Settlement> sameKey = settlementRepository.findByIdempotencyKey(request.key().value());
         if (sameKey.isPresent()) {
-            // Duplo clique / retry simultâneo: as duas chamadas recebem a mesma liquidação.
             return replayOrReject(sameKey.get(), request);
         }
         if (settlementRepository.findByReceivableId(request.receivableId()).isPresent()) {
             throw new ReceivableAlreadySettledException(request.receivableId(), concurrentWrite);
         }
-        // Nenhuma liquidação concorrente explica o erro: não mascarar (ex.: CHECK violado por bug).
         throw concurrentWrite;
     }
 

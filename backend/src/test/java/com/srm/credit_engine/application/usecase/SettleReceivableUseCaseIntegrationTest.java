@@ -27,17 +27,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/**
- * Liquidação contra PostgreSQL real: transação, constraints e trigger só existem no banco,
- * então é aqui que atomicidade, idempotência e auditoria são provadas.
- */
 class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
 
-    /** Vencimentos relativos à data da operação do relógio de teste (2026-12-07). */
     private static final LocalDate DUE_IN_2_MONTHS = LocalDate.parse("2027-02-07");
     private static final LocalDate DUE_IN_3_MONTHS = LocalDate.parse("2027-03-07");
 
-    /** Garante uma taxa "mais recente" distinta por teste, sem empate na ordenação. */
     private static final AtomicLong FX_SEQUENCE = new AtomicLong();
 
     @Autowired
@@ -112,7 +106,7 @@ class SettleReceivableUseCaseIntegrationTest extends PostgresIntegrationTest {
         SettleCommand command = new SettleCommand(newKey(), receivable.getId(), "USD");
 
         SettlementOutcome first = useCase.execute(command);
-        clock.advance(Duration.ofSeconds(30)); // retry de rede chega depois
+        clock.advance(Duration.ofSeconds(30));
         SettlementOutcome retry = useCase.execute(command);
 
         assertThat(first.created()).isTrue();

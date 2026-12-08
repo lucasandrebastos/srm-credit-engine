@@ -22,10 +22,6 @@ public class SimulationController {
         this.simulateUseCase = simulateUseCase;
     }
 
-    /**
-     * POST porque é um cálculo com corpo estruturado, não uma leitura de recurso; nada é persistido.
-     * Usa o mesmo relógio e a mesma taxa vigente da liquidação, então o valor simulado é o liquidado.
-     */
     @PostMapping
     @Operation(summary = "Simula o valor líquido de um recebível",
             description = "Não persiste nada. paymentCurrency ausente significa BRL.")

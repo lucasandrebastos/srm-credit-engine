@@ -35,8 +35,6 @@ public class FxRate {
         this.createdAt = Objects.requireNonNullElseGet(createdAt, Instant::now);
     }
 
-
-
     private static String normalizeCurrency(String code, String fieldName) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException(fieldName + " is required");

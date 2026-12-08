@@ -5,7 +5,6 @@ import com.srm.credit_engine.application.service.FxRateRefresher;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 
-/** Busca a cotação USD/BRL no provedor externo e a registra como taxa vigente. */
 @Service
 public class RefreshFxRateUseCase {
 

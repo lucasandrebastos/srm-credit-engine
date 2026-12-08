@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 class SimulateReceivableUseCaseTest {
 
     private static final BigDecimal BASE_RATE = new BigDecimal("0.01");
-    /** 15:00 UTC = 12:00 em São Paulo, data da operação 2026-12-07. */
     private static final Instant NOW = Instant.parse("2026-12-07T15:00:00Z");
 
     private SimulateReceivableUseCase useCase;
@@ -115,7 +114,6 @@ class SimulateReceivableUseCaseTest {
 
     @Test
     void shouldRoundPartialMonthUp() {
-        // 2 meses e 1 dia -> 3 meses (premissa conservadora do SPEC §1.1)
         SimulateCommand command = new SimulateCommand(
                 new BigDecimal("25000.00"),
                 ReceivableType.CHEQUE_PRE_DATADO,

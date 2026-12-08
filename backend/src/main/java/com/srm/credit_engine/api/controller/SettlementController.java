@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-/** Liquidações são append-only: não existe PUT, PATCH nem DELETE nesta API. */
 @RestController
 @RequestMapping("/api/v1/settlements")
 @Tag(name = "Settlements", description = "Liquidação idempotente e imutável de recebíveis")
