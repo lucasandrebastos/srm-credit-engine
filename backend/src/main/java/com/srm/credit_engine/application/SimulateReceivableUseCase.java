@@ -55,9 +55,7 @@ public class SimulateReceivableUseCase {
         Instant now = Instant.now(clock);
         int termMonths = TermCalculator.termInMonths(now, command.dueDate());
 
-        CurrencyCode targetCurrency = (command.paymentCurrency() == null || command.paymentCurrency().isBlank())
-                ? CurrencyCode.BRL
-                : CurrencyCode.valueOf(command.paymentCurrency().trim().toUpperCase());
+        CurrencyCode targetCurrency = CurrencyCode.paymentCurrencyOf(command.paymentCurrency());
 
         BigDecimal fxRateBrlPerUsd = null;
         if (targetCurrency == CurrencyCode.USD) {
