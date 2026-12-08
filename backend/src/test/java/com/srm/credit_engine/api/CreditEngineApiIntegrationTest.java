@@ -11,7 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static com.srm.credit_engine.support.PostgresIntegrationTest.TEST_MAX_RATE_AGE;
 
 import com.jayway.jsonpath.JsonPath;
-import com.srm.credit_engine.domain.fx.FxRateProvider;
+import com.srm.credit_engine.api.filter.RequestIdFilter;
+import com.srm.credit_engine.application.port.out.FxRateProvider;
 import com.srm.credit_engine.support.IntegrationTestConfig;
 import com.srm.credit_engine.support.MutableClock;
 import com.srm.credit_engine.support.PostgresIntegrationTest;
@@ -22,9 +23,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;

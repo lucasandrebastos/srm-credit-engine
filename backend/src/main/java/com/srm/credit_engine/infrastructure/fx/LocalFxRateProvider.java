@@ -1,6 +1,6 @@
 package com.srm.credit_engine.infrastructure.fx;
 
-import com.srm.credit_engine.domain.fx.FxRateProvider;
+import com.srm.credit_engine.application.port.out.FxRateProvider;
 import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.infrastructure.persistence.FxRateJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.FxRateJpaRepository;

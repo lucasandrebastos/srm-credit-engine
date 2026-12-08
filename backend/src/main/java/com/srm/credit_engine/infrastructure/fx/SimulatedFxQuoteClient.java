@@ -1,6 +1,7 @@
 package com.srm.credit_engine.infrastructure.fx;
 
-import com.srm.credit_engine.domain.fx.FxQuoteClient;
+import com.srm.credit_engine.application.port.out.FxQuote;
+import com.srm.credit_engine.application.port.out.FxQuoteClient;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
