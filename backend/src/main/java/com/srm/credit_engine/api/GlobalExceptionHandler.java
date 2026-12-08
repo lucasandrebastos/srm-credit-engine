@@ -1,5 +1,7 @@
 package com.srm.credit_engine.api;
 
+import com.srm.credit_engine.domain.exception.FxProviderUnavailableException;
+import com.srm.credit_engine.domain.exception.FxRateUnavailableException;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
@@ -7,7 +9,6 @@ import java.net.URI;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.TreeMap;
-import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -67,10 +68,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 ex.getMessage());
     }
 
-    @ExceptionHandler(TimeoutException.class)
-    ProblemDetail handleTimeout(TimeoutException ex) {
-        return problem(HttpStatus.GATEWAY_TIMEOUT, "fx-provider-timeout", "FX provider timed out",
-                "The FX rate provider did not respond in time");
+    /** 503: condição operacional temporária (taxa ausente/velha); BRL continua disponível. */
+    @ExceptionHandler(FxRateUnavailableException.class)
+    ProblemDetail handleFxRateUnavailable(FxRateUnavailableException ex) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "fx-rate-unavailable", "FX rate unavailable",
+                ex.getMessage());
+    }
+
+    @ExceptionHandler(FxProviderUnavailableException.class)
+    ProblemDetail handleFxProviderUnavailable(FxProviderUnavailableException ex) {
+        log.warn("FX provider unavailable", ex);
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "fx-provider-unavailable", "FX provider unavailable",
+                "The FX quote provider did not return a valid quote; try again later");
     }
 
     @ExceptionHandler(Exception.class)

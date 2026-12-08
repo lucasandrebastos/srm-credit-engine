@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.srm.credit_engine.domain.exception.FxProviderUnavailableException;
+import com.srm.credit_engine.domain.exception.FxRateUnavailableException;
 import com.srm.credit_engine.domain.exception.IdempotencyConflictException;
 import com.srm.credit_engine.domain.exception.ReceivableAlreadySettledException;
 import com.srm.credit_engine.domain.exception.ReceivableNotFoundException;
@@ -45,6 +47,17 @@ class GlobalExceptionHandlerTest {
             throw new IdempotencyConflictException("abc-123");
         }
 
+        @GetMapping("/fx-rate-stale")
+        void fxRateStale() {
+            throw new FxRateUnavailableException("Latest USD/BRL rate is older than PT24H");
+        }
+
+        @GetMapping("/fx-provider-down")
+        void fxProviderDown() {
+            throw new FxProviderUnavailableException("after 3 attempts",
+                    new IllegalStateException("upstream host fx.internal:8443 refused"));
+        }
+
         @GetMapping("/bug")
         void bug() {
             throw new IllegalStateException("connection string jdbc:postgresql://secret-host");
@@ -62,6 +75,22 @@ class GlobalExceptionHandlerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(new ThrowingController())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void unusableFxRateIsServiceUnavailable() throws Exception {
+        mockMvc.perform(get("/fx-rate-stale"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("urn:srm:problem:fx-rate-unavailable"))
+                .andExpect(jsonPath("$.detail").value("Latest USD/BRL rate is older than PT24H"));
+    }
+
+    @Test
+    void fxProviderOutageIsServiceUnavailableWithoutLeakingUpstreamDetails() throws Exception {
+        mockMvc.perform(get("/fx-provider-down"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("urn:srm:problem:fx-provider-unavailable"))
+                .andExpect(content().string(not(containsString("fx.internal"))));
     }
 
     @Test

@@ -5,84 +5,48 @@ import com.srm.credit_engine.domain.model.FxRate;
 import com.srm.credit_engine.infrastructure.persistence.FxRateJpaEntity;
 import com.srm.credit_engine.infrastructure.persistence.FxRateJpaRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.NoSuchElementException;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Cadastro de taxas no banco (fonte de verdade da precificação). Acesso direto, na transação de
+ * quem chama: timeout e retry ficam na integração externa ({@code FxRateRefresher}), não aqui.
+ */
 @Component
 public class LocalFxRateProvider implements FxRateProvider {
 
-    private static final int MAX_RETRIES = 2;
-    private static final long TIMEOUT_MS = 1500;
-
     private final FxRateJpaRepository repository;
+    private final Clock clock;
 
-    public LocalFxRateProvider(FxRateJpaRepository repository) {
+    public LocalFxRateProvider(FxRateJpaRepository repository, Clock clock) {
         this.repository = repository;
+        this.clock = clock;
     }
 
     @Override
     @Transactional
     public FxRate registerRate(
             String baseCurrency, String quoteCurrency, BigDecimal rate, Instant validFrom) {
-        Instant effectiveValidFrom = validFrom != null ? validFrom : Instant.now();
+        Instant now = clock.instant();
         FxRate domainRate = new FxRate(
-                null, baseCurrency, quoteCurrency, rate, effectiveValidFrom, Instant.now());
-
-        FxRateJpaEntity saved = executeWithTimeoutAndRetry(() ->
-                repository.save(FxRateJpaEntity.fromDomain(domainRate)));
-        return saved.toDomain();
+                null, baseCurrency, quoteCurrency, rate, validFrom != null ? validFrom : now, now);
+        return repository.save(FxRateJpaEntity.fromDomain(domainRate)).toDomain();
     }
 
     @Override
     @Transactional(readOnly = true)
     public FxRate getLatestRate(String baseCurrency, String quoteCurrency, Instant asOf) {
-        FxRate probe = new FxRate(
-                null, baseCurrency, quoteCurrency, BigDecimal.ONE, Instant.now(), Instant.now());
-        Instant referenceTime = asOf != null ? asOf : Instant.now();
+        // Normaliza e valida os códigos pelo mesmo construtor do domínio usado no cadastro.
+        FxRate probe = new FxRate(null, baseCurrency, quoteCurrency, BigDecimal.ONE, Instant.EPOCH, Instant.EPOCH);
+        Instant referenceTime = asOf != null ? asOf : clock.instant();
 
-        FxRateJpaEntity found = executeWithTimeoutAndRetry(() ->
-                repository.findLatestValidRate(
-                        probe.getBaseCurrency(), probe.getQuoteCurrency(), referenceTime))
+        return repository.findLatestValidRate(probe.getBaseCurrency(), probe.getQuoteCurrency(), referenceTime)
+                .map(FxRateJpaEntity::toDomain)
                 .orElseThrow(() -> new NoSuchElementException(
                         "No FX rate found for %s/%s valid at or before %s"
                                 .formatted(probe.getBaseCurrency(), probe.getQuoteCurrency(), referenceTime)));
-
-        return found.toDomain();
-    }
-
-    private <T> T executeWithTimeoutAndRetry(Callable<T> action) {
-        RuntimeException lastError = null;
-        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                return CompletableFuture.supplyAsync(() -> {
-                            try {
-                                return action.call();
-                            } catch (RuntimeException ex) {
-                                throw ex;
-                            } catch (Exception ex) {
-                                throw new IllegalStateException("FX provider execution failed", ex);
-                            }
-                        })
-                        .orTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        .join();
-            } catch (CompletionException ex) {
-                Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                if (cause instanceof IllegalArgumentException iae) {
-                    throw iae;
-                }
-                if (cause instanceof NoSuchElementException nsee) {
-                    throw nsee;
-                }
-                lastError = new IllegalStateException(
-                        "FX lookup failed on attempt " + (attempt + 1), cause);
-            }
-        }
-        throw lastError;
     }
 }
