@@ -1,0 +1,37 @@
+:root {
+  --text: #1f2328;
+  --muted: #59636e;
+  --bg: #f6f8fa;
+  --surface: #fff;
+  --border: #d1d9e0;
+  --accent: #0b5cad;
+  --danger: #b42318;
+  --success: #1a7f37;
+  font: 15px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+h1 {
+  font-size: 1.4rem;
+  margin: 0 0 16px;
+}
+
+/* Valores monetários: algarismos de largura fixa para alinhar colunas. */
+.money {
+  font-variant-numeric: tabular-nums;
+}
