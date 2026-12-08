@@ -4,14 +4,13 @@ import com.srm.credit_engine.application.port.out.SettlementRepository;
 import com.srm.credit_engine.application.port.out.SettlementStatementReader;
 import com.srm.credit_engine.application.port.out.StatementCriteria;
 import com.srm.credit_engine.application.port.out.StatementEntry;
+import com.srm.credit_engine.domain.pricing.CurrencyCode;
 import com.srm.credit_engine.domain.pricing.TermCalculator;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Objects;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class SettlementQueryService {
 
     public static final int MAX_PAGE_SIZE = 100;
-    private static final Set<String> CURRENCIES = Set.of("BRL", "USD");
 
     private final SettlementRepository repository;
     private final SettlementStatementReader statementReader;
@@ -101,10 +99,6 @@ public class SettlementQueryService {
         if (currency == null || currency.isBlank()) {
             return null;
         }
-        String normalized = currency.trim().toUpperCase(Locale.ROOT);
-        if (!CURRENCIES.contains(normalized)) {
-            throw new IllegalArgumentException("currency must be BRL or USD");
-        }
-        return normalized;
+        return CurrencyCode.parse(currency, "currency").name();
     }
 }
