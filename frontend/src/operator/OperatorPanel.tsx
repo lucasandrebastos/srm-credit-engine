@@ -2,7 +2,7 @@ import { type ReactNode, useState } from 'react'
 import { fingerprintsOf } from '../api/idempotency'
 import { CURRENCIES, RECEIVABLE_TYPES, type ReceivableType, type SimulationResult } from '../api/types'
 import { formatMoney, formatRate } from '../format'
-import { describeError } from './errorMessages'
+import { describeError } from '../shared/errorMessages'
 import { useSettlement, useSimulation } from './hooks'
 import { EMPTY_FORM, type FormValues, toOperatorForm, toSimulationRequest } from './operatorForm'
 

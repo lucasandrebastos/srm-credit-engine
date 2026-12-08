@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SimulationRequest, SimulationResult } from '../api/types'
-import { createSimulationScheduler, type SimulationState } from './simulationScheduler'
+import { createLatestRequestScheduler, type RequestState } from './latestRequestScheduler'
 
 const request = (faceValue: string): SimulationRequest => ({
   faceValue,
@@ -36,15 +36,15 @@ function controllableSimulate() {
 
 function setup() {
   const { simulate, calls } = controllableSimulate()
-  const states: SimulationState[] = []
-  const scheduler = createSimulationScheduler(simulate, (state) => states.push(state), 300)
+  const states: RequestState<SimulationResult>[] = []
+  const scheduler = createLatestRequestScheduler(simulate, (state) => states.push(state), 300)
   return { simulate, calls, states, scheduler, last: () => states.at(-1) }
 }
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-describe('simulation scheduler', () => {
+describe('latest request scheduler', () => {
   it('debounces typing: only the last value is sent, once', () => {
     const { simulate, scheduler } = setup()
 
@@ -117,6 +117,17 @@ describe('simulation scheduler', () => {
 
     expect(simulate).toHaveBeenCalledTimes(2)
     expect(simulate.mock.calls[1]?.[0]).toEqual(request('100'))
+  })
+
+  it('a per-call delay of 0 sends immediately (clicks) and still cancels pending typing', () => {
+    const { simulate, scheduler } = setup()
+    scheduler.schedule(request('typing'))
+
+    scheduler.schedule(request('click'), 0)
+    vi.advanceTimersByTime(0)
+
+    expect(simulate).toHaveBeenCalledOnce()
+    expect(simulate.mock.calls[0]?.[0].faceValue).toBe('click')
   })
 
   it('an incomplete form clears the result and cancels pending work', () => {
